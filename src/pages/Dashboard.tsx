@@ -17,12 +17,12 @@ export function Dashboard() {
   return (
     <div className="space-y-8">
       <section className="rounded-2xl bg-white shadow-sm border border-slate-100 p-6 sm:p-8">
-        <h1 className="text-2xl sm:text-3xl font-bold text-slate-800">Certification Readiness</h1>
-        <p className="text-slate-500 mt-1">Your progress toward Open Water certification.</p>
+        <h1 className="text-2xl sm:text-3xl font-bold text-slate-800">Pronti per la Certificazione</h1>
+        <p className="text-slate-500 mt-1">I tuoi progressi verso la certificazione Open Water.</p>
 
         <div className="mt-6">
           <div className="flex items-baseline justify-between mb-2">
-            <span className="text-sm font-medium text-slate-600">Overall progress</span>
+            <span className="text-sm font-medium text-slate-600">Progresso complessivo</span>
             <span className="text-sm font-semibold text-cyan-700">{Math.round(overall * 100)}%</span>
           </div>
           <ProgressBar fraction={overall} colorClass="bg-gradient-to-r from-cyan-500 to-teal-500" />
@@ -30,11 +30,11 @@ export function Dashboard() {
 
         {readyForCert ? (
           <div className="mt-5 rounded-xl bg-teal-50 border border-teal-200 text-teal-800 px-4 py-3 text-sm font-medium">
-            🎉 You've completed every module and skill. Talk to your instructor about certification!
+            🎉 Hai completato tutti i moduli e le abilità. Parla con il tuo istruttore per la certificazione!
           </div>
         ) : (
           <div className="mt-5 rounded-xl bg-sky-50 border border-sky-200 text-sky-800 px-4 py-3 text-sm">
-            Keep going — finish remaining study modules and log your skills to reach certification readiness.
+            Continua così — completa i moduli di studio rimanenti e registra le tue abilità per essere pronto alla certificazione.
           </div>
         )}
       </section>
@@ -45,7 +45,7 @@ export function Dashboard() {
           className="rounded-2xl bg-white shadow-sm border border-slate-100 p-6 hover:shadow-md hover:border-cyan-200 transition"
         >
           <div className="flex items-center justify-between">
-            <h2 className="font-semibold text-slate-800">Study Modules</h2>
+            <h2 className="font-semibold text-slate-800">Moduli di Studio</h2>
             <span className="text-sm text-slate-400">
               {modulesComplete}/{modules.length}
             </span>
@@ -54,7 +54,7 @@ export function Dashboard() {
             <ProgressBar fraction={moduleAvg} />
           </div>
           <p className="text-sm text-slate-500 mt-3">
-            Theory lessons and quizzes covering physics, equipment, planning, skills, environment, and emergencies.
+            Lezioni teoriche e quiz su fisica, attrezzatura, pianificazione, abilità, ambiente ed emergenze.
           </p>
         </Link>
 
@@ -63,7 +63,7 @@ export function Dashboard() {
           className="rounded-2xl bg-white shadow-sm border border-slate-100 p-6 hover:shadow-md hover:border-cyan-200 transition"
         >
           <div className="flex items-center justify-between">
-            <h2 className="font-semibold text-slate-800">Skills Checklist</h2>
+            <h2 className="font-semibold text-slate-800">Checklist delle Abilità</h2>
             <span className="text-sm text-slate-400">
               {skillsDone}/{skillsTotal}
             </span>
@@ -72,13 +72,13 @@ export function Dashboard() {
             <ProgressBar fraction={skillsFraction} colorClass="bg-teal-500" />
           </div>
           <p className="text-sm text-slate-500 mt-3">
-            Confined water and open water skills, plus the fitness requirements for certification.
+            Abilità in acque confinate e acque libere, oltre ai requisiti fisici per la certificazione.
           </p>
         </Link>
       </section>
 
       <section className="rounded-2xl bg-white shadow-sm border border-slate-100 p-6 sm:p-8">
-        <h2 className="font-semibold text-slate-800 mb-4">Module Progress</h2>
+        <h2 className="font-semibold text-slate-800 mb-4">Progresso dei Moduli</h2>
         <div className="space-y-4">
           {modules.map((m) => {
             const { lessonFraction, quizPassed, bestQuizScore } = moduleCompletion(state, m.id);
@@ -95,7 +95,7 @@ export function Dashboard() {
                       {m.title}
                     </span>
                     <span className="text-xs text-slate-400 shrink-0 ml-2">
-                      {quizPassed ? `Quiz ${Math.round((bestQuizScore ?? 0) * 100)}%` : "Quiz pending"}
+                      {quizPassed ? `Quiz ${Math.round((bestQuizScore ?? 0) * 100)}%` : "Quiz da fare"}
                     </span>
                   </div>
                   <div className="mt-1">

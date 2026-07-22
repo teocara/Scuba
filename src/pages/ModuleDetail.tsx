@@ -41,7 +41,7 @@ export function ModuleDetail() {
     <div className="space-y-6">
       <div>
         <Link to="/modules" className="text-sm text-cyan-700 hover:underline">
-          ← All modules
+          ← Tutti i moduli
         </Link>
         <h1 className="text-2xl font-bold text-slate-800 mt-2 flex items-center gap-3">
           <span>{mod.emoji}</span> {mod.title}
@@ -59,7 +59,7 @@ export function ModuleDetail() {
             tab === "lessons" ? "border-cyan-600 text-cyan-700" : "border-transparent text-slate-500"
           }`}
         >
-          Lessons ({progress?.lessonsRead.length ?? 0}/{mod.lessons.length})
+          Lezioni ({progress?.lessonsRead.length ?? 0}/{mod.lessons.length})
         </button>
         <button
           onClick={() => setTab("quiz")}
@@ -79,7 +79,7 @@ export function ModuleDetail() {
               <div key={lesson.id} className="rounded-2xl bg-white shadow-sm border border-slate-100 p-6">
                 <div className="flex items-start justify-between gap-4">
                   <h3 className="font-semibold text-slate-800">{lesson.title}</h3>
-                  {read && <span className="text-xs font-medium text-teal-700 bg-teal-50 rounded-full px-2 py-0.5 shrink-0">Read</span>}
+                  {read && <span className="text-xs font-medium text-teal-700 bg-teal-50 rounded-full px-2 py-0.5 shrink-0">Letta</span>}
                 </div>
                 <div className="mt-3 space-y-3 text-sm text-slate-600 leading-relaxed">
                   {lesson.paragraphs.map((p, i) => (
@@ -91,7 +91,7 @@ export function ModuleDetail() {
                     onClick={() => markLessonRead(mod.id, lesson.id)}
                     className="mt-4 rounded-full bg-cyan-700 text-white text-sm font-medium px-4 py-1.5 hover:bg-cyan-800 transition"
                   >
-                    Mark as read
+                    Segna come letta
                   </button>
                 )}
               </div>
@@ -101,7 +101,7 @@ export function ModuleDetail() {
             onClick={() => setTab("quiz")}
             className="w-full rounded-2xl bg-gradient-to-r from-sky-600 to-teal-600 text-white font-semibold py-3 hover:opacity-90 transition"
           >
-            Continue to Quiz →
+            Vai al Quiz →
           </button>
         </div>
       )}
@@ -147,7 +147,7 @@ export function ModuleDetail() {
               disabled={Object.keys(answers).length < mod.quiz.length}
               className="w-full rounded-2xl bg-cyan-700 text-white font-semibold py-3 hover:bg-cyan-800 transition disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              Submit Quiz
+              Invia Quiz
             </button>
           ) : (
             <div
@@ -156,16 +156,16 @@ export function ModuleDetail() {
               }`}
             >
               <p className="text-lg font-bold text-slate-800">
-                You scored {Math.round((score ?? 0) * 100)}%
+                Hai ottenuto {Math.round((score ?? 0) * 100)}%
               </p>
               <p className="text-sm text-slate-600 mt-1">
-                {(score ?? 0) >= 0.8 ? "Nice work — module passed! 🎉" : "You need 80% to pass this module's quiz."}
+                {(score ?? 0) >= 0.8 ? "Ottimo lavoro — modulo superato! 🎉" : "Devi ottenere almeno l'80% per superare il quiz di questo modulo."}
               </p>
               <button
                 onClick={retakeQuiz}
                 className="mt-4 rounded-full bg-white border border-slate-300 text-slate-700 text-sm font-medium px-4 py-1.5 hover:bg-slate-50 transition"
               >
-                Retake Quiz
+                Ripeti il Quiz
               </button>
             </div>
           )}

@@ -2,8 +2,8 @@ import { NavLink, Outlet } from "react-router-dom";
 
 const links = [
   { to: "/", label: "Dashboard", end: true },
-  { to: "/modules", label: "Study Modules", end: false },
-  { to: "/skills", label: "Skills Checklist", end: false },
+  { to: "/modules", label: "Moduli di Studio", end: false },
+  { to: "/skills", label: "Checklist Abilità", end: false },
 ];
 
 export function Layout() {
@@ -37,7 +37,7 @@ export function Layout() {
         <Outlet />
       </main>
       <footer className="text-center text-xs text-slate-400 py-6">
-        For practice and study only — always dive within your certification and training.
+        Solo per pratica e studio — immergiti sempre nei limiti della tua certificazione e formazione.
       </footer>
     </div>
   );

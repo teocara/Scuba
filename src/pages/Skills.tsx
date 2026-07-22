@@ -2,7 +2,7 @@ import { skills } from "../data/skills";
 import { useProgress } from "../lib/progress";
 import type { Skill } from "../types";
 
-const categories: Skill["category"][] = ["Confined Water", "Open Water", "Fitness"];
+const categories: Skill["category"][] = ["Acque Confinate", "Acque Libere", "Forma Fisica"];
 
 export function Skills() {
   const { state, toggleSkill } = useProgress();
@@ -11,9 +11,9 @@ export function Skills() {
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="text-2xl font-bold text-slate-800">Skills Checklist</h1>
+        <h1 className="text-2xl font-bold text-slate-800">Checklist delle Abilità</h1>
         <p className="text-slate-500 mt-1">
-          Check off each skill and dive as you complete it with your instructor. {doneCount}/{skills.length} done.
+          Spunta ogni abilità e immersione man mano che la completi con il tuo istruttore. {doneCount}/{skills.length} completate.
         </p>
       </div>
 
@@ -46,7 +46,7 @@ export function Skills() {
                       <p className="text-xs text-slate-500 mt-0.5">{s.description}</p>
                       {done && completedAt && (
                         <p className="text-xs text-teal-600 mt-1">
-                          Completed {new Date(completedAt).toLocaleDateString()}
+                          Completata il {new Date(completedAt).toLocaleDateString("it-IT")}
                         </p>
                       )}
                     </div>

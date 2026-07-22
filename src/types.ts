@@ -23,7 +23,7 @@ export interface Module {
 export interface Skill {
   id: string;
   title: string;
-  category: "Confined Water" | "Open Water" | "Fitness";
+  category: "Acque Confinate" | "Acque Libere" | "Forma Fisica";
   description: string;
 }
 
