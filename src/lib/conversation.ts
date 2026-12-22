@@ -1,6 +1,7 @@
-import { hasVoice, listen, Speaker, type ListenError, type Listening } from './speech'
+import { listen, type ListenError, type Listening } from './speech'
 import { takeSentences } from './text'
-import { explain, OPENING, replayable, Tutor, type Help, type History, type Problem, type Setup, type Turn } from './tutor'
+import { explain, OPENING, type Help, type Message, type Problem, type Setup, type Turn, type Tutor } from './tutor'
+import { createVoice, type Voice } from './voice'
 
 export type Phase = 'thinking' | 'speaking' | 'listening' | 'waiting' | 'ended'
 
@@ -40,8 +41,8 @@ export class Conversation {
     noVoice: false,
   }
   private subscribers = new Set<() => void>()
-  private history: History = [OPENING]
-  private speaker: Speaker
+  private history: Message[] = [OPENING]
+  private speaker: Voice
   private tutor: Tutor
   private setup: Setup
   private listening: Listening | null = null
@@ -55,7 +56,7 @@ export class Conversation {
   constructor(tutor: Tutor, setup: Setup) {
     this.tutor = tutor
     this.setup = setup
-    this.speaker = new Speaker(setup.language.speech)
+    this.speaker = createVoice(setup.language.speech)
     this.speaker.onPulse = () => this.onPulse()
   }
 
@@ -89,14 +90,15 @@ export class Conversation {
     return this.step
   }
 
-  private commitPartner(line: string, content: string | ReturnType<typeof replayable>) {
+  private commitPartner(line: string, content: Message['content']) {
     this.partial = ''
     this.history.push({ role: 'assistant', content })
     this.set({ line, turns: [...this.snapshot.turns, { who: 'partner', text: line }] })
   }
 
   start() {
-    void hasVoice(this.setup.language.speech).then((found) => this.set({ noVoice: !found }))
+    void this.speaker.available().then((found) => this.set({ noVoice: !found }))
+    this.speaker.onSilenced = () => this.set({ noVoice: true })
     void this.partnerTurn()
   }
 
@@ -193,8 +195,7 @@ export class Conversation {
     let received = ''
     let buffer = ''
     try {
-      const stream = this.tutor.reply(this.history, request.signal)
-      stream.on('text', (delta) => {
+      const onText = (delta: string) => {
         if (step !== this.step) return
         received += delta
         this.partial = received.trim()
@@ -203,18 +204,13 @@ export class Conversation {
         const { ready, rest } = takeSentences(buffer + delta, language.speech)
         buffer = rest
         for (const sentence of ready) this.speaker.say(sentence, level.rate)
-      })
-      const message = await stream.finalMessage()
+      }
+      const { line, content } = await this.tutor.reply(this.history, onText, request.signal)
       if (step !== this.step) return
 
-      const line = message.content
-        .map((b) => (b.type === 'text' ? b.text : ''))
-        .join('')
-        .trim()
-      if (message.stop_reason === 'refusal' || !line) throw new Error('Empty reply')
       if (buffer.trim()) this.speaker.say(buffer.trim(), level.rate)
 
-      this.commitPartner(line, replayable(message.content))
+      this.commitPartner(line, content)
     } catch (error) {
       if (step !== this.step) return
       this.partial = '' // The retry will replace it.

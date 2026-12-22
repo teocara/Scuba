@@ -99,7 +99,7 @@ export function Talk({ conversation, setup, showWords, onShowWords, onEditKey, o
           </header>
           {noVoice && (
             <p className="notice">
-              This device has no {language.name} voice, so {name}’s words are shown instead. You can add a voice in your
+              There’s no {language.name} voice here, so {name}’s words are shown instead. You can add one in your
               device’s speech settings.
             </p>
           )}

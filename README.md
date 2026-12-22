@@ -14,18 +14,31 @@ and that's all there is: no typing, no flashcards, no lessons.
 
 The partner's words can be hidden, to practise listening.
 
-## What you need
+## Two versions
 
-- **Chrome, Edge or Safari.** Firefox has no speech recognition.
-- **An Anthropic API key** from the [Claude Console](https://platform.claude.com/settings/keys).
-  The app asks for it the first time. Conversations are billed to that account,
-  so set a spending limit. The model, Claude Opus 5.6, requires 30-day data
-  retention on the account.
+The same app is built in two ways:
+
+| | On claude.ai | Standalone |
+| --- | --- | --- |
+| Build | `npm run build:artifact` | `npm run build` |
+| Runs as | A Claude artifact | A website, on GitHub Pages |
+| Claude is paid for by | The viewer's Claude plan | An Anthropic API key they enter |
+| Voices | Claude's where the language is offered, else the device's | The device's |
+
+Both need a browser with speech recognition: Chrome, Edge or Safari, not Firefox.
+The claude.ai version can't use the microphone inside the Claude apps.
+
+The artifact needs these capabilities declared: `sample`, `speech`, `tts` and
+`ui` (`{"claims": "all"}`).
+
+For the standalone version, get a key from the
+[Claude Console](https://platform.claude.com/settings/keys) and set a spending
+limit. Its model, Claude Opus 5.6, requires 30-day data retention on the account.
 
 ## Privacy
 
-There is no backend. The API key, settings and practice phrases stay in the
-browser's `localStorage`, unencrypted. What is said goes to Anthropic as text.
+There is no backend. Settings, practice phrases and any API key stay
+in the browser's `localStorage`, unencrypted. What is said goes to Anthropic as text.
 Speech recognition is done by the browser, and most browsers send the audio to
 their vendor (Google, Apple or Microsoft) for that.
 
@@ -48,6 +61,9 @@ Pushing to `main` deploys to GitHub Pages.
 | File | What it does |
 | --- | --- |
 | `src/lib/conversation.ts` | Turn-taking between the two speakers |
-| `src/lib/speech.ts` | Browser speech recognition and voices |
-| `src/lib/tutor.ts` | Prompts and calls to Claude |
+| `src/lib/speech.ts` | Speech recognition |
+| `src/lib/voice.ts` | The partner's voice |
+| `src/lib/tutor.ts` | Prompts, and what both versions share |
+| `src/lib/plan-tutor.ts`, `plan.ts` | Claude through the viewer's plan |
+| `src/lib/api-tutor.ts` | Claude through the API |
 | `src/lib/options.ts` | Languages, levels and situations |

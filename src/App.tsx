@@ -3,9 +3,12 @@ import { KeyDialog } from './KeyDialog'
 import { Conversation } from './lib/conversation'
 import { nativeName } from './lib/native'
 import { languageOf, levelOf, sceneOf } from './lib/options'
-import { canConverse, unlockSpeech } from './lib/speech'
+import { ON_PLAN, sampleReady, ttsReady } from './lib/plan'
+import { PlanTutor } from './lib/plan-tutor'
+import { canListen, checkMicrophone } from './lib/speech'
 import { loadKey, loadPhrases, loadSettings, saveKey, saveSettings, type Settings } from './lib/store'
-import { Tutor, type Setup, type Turn } from './lib/tutor'
+import { explain, TutorError, type Setup, type Turn, type Tutor } from './lib/tutor'
+import { unlockSpeech } from './lib/voice'
 import { Home } from './screens/Home'
 import { ReviewScreen } from './screens/ReviewScreen'
 import { Talk } from './screens/Talk'
@@ -15,10 +18,25 @@ type Screen =
   | { name: 'talk'; conversation: Conversation; tutor: Tutor; setup: Setup }
   | { name: 'review'; tutor: Tutor; setup: Setup; turns: Turn[]; spokenMs: number }
 
+async function createTutor(key: string, setup: Setup, fast: boolean): Promise<Tutor> {
+  // Checked here directly, so the build for claude.ai leaves the API client out.
+  if (import.meta.env.MODE === 'artifact') {
+    const [sample] = await Promise.all([sampleReady, ttsReady])
+    if (!sample) {
+      throw new TutorError({ text: 'Can’t reach Claude from here. Open this page on claude.ai, signed in, in Chrome or Edge.' })
+    }
+    return new PlanTutor(sample, setup, fast)
+  }
+  const { ApiTutor } = await import('./lib/api-tutor')
+  return new ApiTutor(key, setup)
+}
+
 export default function App() {
   const [settings, setSettings] = useState(loadSettings)
   const [apiKey, setApiKey] = useState(loadKey)
   const [screen, setScreen] = useState<Screen>({ name: 'home' })
+  const [starting, setStarting] = useState(false)
+  const [problem, setProblem] = useState('')
   const [keyDialog, setKeyDialog] = useState<'closed' | 'open' | 'before-start'>('closed')
 
   const change = (update: Partial<Settings>) => {
@@ -27,8 +45,8 @@ export default function App() {
     saveSettings(next)
   }
 
-  const start = (key = apiKey) => {
-    if (!key) {
+  const start = async (key = apiKey) => {
+    if (!ON_PLAN && !key) {
       setKeyDialog('before-start')
       return
     }
@@ -43,15 +61,34 @@ export default function App() {
         .slice(0, 3)
         .map((p) => p.text),
     }
-    const tutor = new Tutor(key, setup)
-    const conversation = new Conversation(tutor, setup)
-    setScreen({ name: 'talk', conversation, tutor, setup })
-    conversation.start()
+    setStarting(true)
+    setProblem('')
+    try {
+      const [microphone, tutor] = await Promise.all([
+        checkMicrophone(setup.language.speech),
+        createTutor(key, setup, settings.fast),
+      ])
+      if (microphone === 'blocked') {
+        throw new TutorError({
+          text: ON_PLAN
+            ? 'The microphone isn’t on yet. If you just allowed it, tap Start talking again. The Claude apps can’t use it here, so open this page in Chrome or Edge.'
+            : 'The microphone is blocked. Allow it for this site in your browser settings, then try again.',
+        })
+      }
+      const conversation = new Conversation(tutor, setup)
+      setScreen({ name: 'talk', conversation, tutor, setup })
+      conversation.start()
+    } catch (error) {
+      setProblem(explain(error).text)
+      setScreen({ name: 'home' })
+    } finally {
+      setStarting(false)
+    }
   }
 
   const goHome = () => setScreen({ name: 'home' })
 
-  if (!canConverse()) {
+  if (!canListen()) {
     return (
       <main className="unsupported">
         <h1>Vivavoce needs a browser that can hear you</h1>
@@ -63,7 +100,7 @@ export default function App() {
   return (
     <>
       {screen.name === 'home' && (
-        <Home settings={settings} onChange={change} onStart={() => start()} onEditKey={() => setKeyDialog('open')} />
+        <Home settings={settings} onChange={change} onStart={() => void start()} starting={starting} problem={problem} onEditKey={() => setKeyDialog('open')} />
       )}
       {screen.name === 'talk' && (
         <Talk
@@ -91,7 +128,7 @@ export default function App() {
           setup={screen.setup}
           turns={screen.turns}
           spokenMs={screen.spokenMs}
-          onAgain={() => start()}
+          onAgain={() => void start()}
           onHome={goHome}
         />
       )}
@@ -104,7 +141,7 @@ export default function App() {
             setApiKey(key)
             saveKey(key)
             setKeyDialog('closed')
-            if (key && keyDialog === 'before-start') start(key)
+            if (key && keyDialog === 'before-start') void start(key)
           }}
         />
       )}

@@ -1,15 +1,18 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Fields } from '../Fields'
 import { nativeOptions } from '../lib/native'
 import { LANGUAGES, languageOf, LEVELS, SCENES, type LevelId } from '../lib/options'
-import { Speaker } from '../lib/speech'
+import { ON_PLAN } from '../lib/plan'
 import { loadPhrases, savePhrases, type Settings } from '../lib/store'
+import { createVoice, type Voice } from '../lib/voice'
 import { PhraseList } from '../PhraseList'
 
 interface Props {
   settings: Settings
   onChange: (update: Partial<Settings>) => void
   onStart: () => void
+  starting: boolean
+  problem: string
   onEditKey: () => void
 }
 
@@ -56,8 +59,10 @@ function Unsaid({ code }: { code: string }) {
   )
 }
 
-export function Home({ settings, onChange, onStart, onEditKey }: Props) {
+export function Home({ settings, onChange, onStart, starting, problem, onEditKey }: Props) {
   const language = languageOf(settings.language)
+  const greeting = useRef<Voice | null>(null)
+  useEffect(() => () => greeting.current?.cancel(), [])
 
   return (
     <Fields
@@ -66,9 +71,11 @@ export function Home({ settings, onChange, onStart, onEditKey }: Props) {
         <>
           <header>
             <span className="wordmark">Vivavoce</span>
-            <button type="button" className="quiet" onClick={onEditKey}>
-              API key
-            </button>
+            {!ON_PLAN && (
+              <button type="button" className="quiet" onClick={onEditKey}>
+                API key
+              </button>
+            )}
           </header>
           <h1 className="hello">
             <button
@@ -76,8 +83,9 @@ export function Home({ settings, onChange, onStart, onEditKey }: Props) {
               lang={language.speech}
               aria-label={`Hear “${language.hello}”`}
               onClick={() => {
-                speechSynthesis.cancel()
-                new Speaker(language.speech).say(language.hello, 0.9)
+                greeting.current?.cancel()
+                greeting.current = createVoice(language.speech)
+                greeting.current.say(language.hello, 0.9)
               }}
             >
               {language.hello}
@@ -112,6 +120,21 @@ export function Home({ settings, onChange, onStart, onEditKey }: Props) {
               options={nativeOptions(settings.native)}
               onChange={(native) => onChange({ native })}
             />
+            {ON_PLAN && (
+              <>
+                {' '}
+                and give me{' '}
+                <Pick
+                  label="Replies"
+                  value={settings.fast ? 'fast' : 'better'}
+                  options={[
+                    { value: 'better', label: 'better replies' },
+                    { value: 'fast', label: 'faster replies' },
+                  ]}
+                  onChange={(value) => onChange({ fast: value === 'fast' })}
+                />
+              </>
+            )}
             .
           </p>
         </>
@@ -119,13 +142,18 @@ export function Home({ settings, onChange, onStart, onEditKey }: Props) {
       learner={
         <>
           <div className="start">
-            <button type="button" className="primary big" onClick={onStart}>
+            <button type="button" className="primary big" onClick={onStart} disabled={starting}>
               Start talking
             </button>
             <p>
               {language.partner} speaks first. Then just answer out loud. There’s nothing to type.
             </p>
           </div>
+          {problem && (
+            <p className="problem" role="alert">
+              {problem}
+            </p>
+          )}
           <Unsaid key={language.code} code={language.code} />
         </>
       }

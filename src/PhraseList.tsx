@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Language } from './lib/options'
-import { listen, Speaker, type Listening } from './lib/speech'
+import { listen, type Listening } from './lib/speech'
 import type { SavedPhrase } from './lib/store'
 import { compareSpeech } from './lib/text'
+import { createVoice, type Voice } from './lib/voice'
 
 const PASS = 0.8
 
@@ -18,7 +19,7 @@ export function PhraseList({ phrases, language, onSaid }: Props) {
   const [heard, setHeard] = useState<Record<string, string>>({})
   const [problem, setProblem] = useState('')
   const listening = useRef<Listening | null>(null)
-  const speaker = useRef<Speaker | null>(null)
+  const speaker = useRef<Voice | null>(null)
 
   const quiet = () => {
     listening.current?.cancel()
@@ -37,7 +38,7 @@ export function PhraseList({ phrases, language, onSaid }: Props) {
 
   const hear = (phrase: SavedPhrase) => {
     quiet()
-    speaker.current = new Speaker(language.speech)
+    speaker.current = createVoice(language.speech)
     speaker.current.say(phrase.text, 0.8)
   }
 

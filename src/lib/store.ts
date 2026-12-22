@@ -7,6 +7,8 @@ export interface Settings {
   scene: string
   /** Null until the learner chooses: beginners then start with words shown. */
   showWords: boolean | null
+  /** Quicker replies from a simpler model. Only used on a Claude plan. */
+  fast: boolean
 }
 
 export interface SavedPhrase {
@@ -40,6 +42,7 @@ export function loadSettings(): Settings {
     level: 'beginner',
     scene: 'cafe',
     showWords: null,
+    fast: false,
   }
   return { ...defaults, ...read<Partial<Settings>>('settings', {}) }
 }

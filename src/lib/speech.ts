@@ -1,4 +1,4 @@
-// Browser speech in and out. Recognition isn't in TypeScript's DOM types yet.
+// Speech recognition, done by the browser. It isn't in TypeScript's DOM types yet.
 
 interface Recognition {
   lang: string
@@ -6,6 +6,7 @@ interface Recognition {
   interimResults: boolean
   onresult: ((event: { results: SpeechRecognitionResultList }) => void) | null
   onerror: ((event: { error: string }) => void) | null
+  onstart: (() => void) | null
   onend: (() => void) | null
   start(): void
   stop(): void
@@ -17,109 +18,7 @@ function recognitionClass(): (new () => Recognition) | undefined {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition
 }
 
-export const canConverse = () => Boolean(recognitionClass()) && 'speechSynthesis' in window
-
-/* ---------- Speaking ---------- */
-
-function findVoice(tag: string): SpeechSynthesisVoice | undefined {
-  const norm = (s: string) => s.replace('_', '-').toLowerCase()
-  const wanted = norm(tag)
-  const sameLanguage = speechSynthesis.getVoices().filter((v) => norm(v.lang).split('-')[0] === wanted.split('-')[0])
-  const rank = (v: SpeechSynthesisVoice) =>
-    (norm(v.lang) === wanted ? 4 : 0) + (/natural|premium|enhanced|google|siri/i.test(v.name) ? 2 : 0) + (v.default ? 1 : 0)
-  return sameLanguage.sort((a, b) => rank(b) - rank(a))[0]
-}
-
-/** Voices load late in some browsers, so wait briefly before giving up. */
-export async function hasVoice(tag: string): Promise<boolean> {
-  for (let i = 0; i < 10; i++) {
-    if (speechSynthesis.getVoices().length) break
-    await new Promise((resolve) => setTimeout(resolve, 100))
-  }
-  return Boolean(findVoice(tag))
-}
-
-/** iOS only allows speech after a tap has triggered some. Call from a click. */
-export function unlockSpeech() {
-  speechSynthesis.cancel()
-  speechSynthesis.speak(new SpeechSynthesisUtterance(''))
-}
-
-export class Speaker {
-  private queue: { text: string; rate: number }[] = []
-  private current: SpeechSynthesisUtterance | null = null
-  private waiting: (() => void)[] = []
-  private watchdog = 0
-  private tag: string
-  /** Called when a word starts, so the screen can move with the voice. */
-  onPulse: () => void = () => {}
-  onStart: () => void = () => {}
-
-  constructor(tag: string) {
-    this.tag = tag
-  }
-
-  say(text: string, rate: number) {
-    this.queue.push({ text, rate })
-    if (!this.current) this.next()
-  }
-
-  /** Resolves when everything queued has been spoken or cancelled. */
-  finished(): Promise<void> {
-    if (!this.current && !this.queue.length) return Promise.resolve()
-    return new Promise((resolve) => this.waiting.push(resolve))
-  }
-
-  cancel() {
-    this.queue = []
-    this.current = null
-    clearTimeout(this.watchdog)
-    speechSynthesis.cancel()
-    this.settle()
-  }
-
-  private settle() {
-    for (const resolve of this.waiting.splice(0)) resolve()
-  }
-
-  private next() {
-    const item = this.queue.shift()
-    if (!item) {
-      this.current = null
-      this.settle()
-      return
-    }
-    const utterance = new SpeechSynthesisUtterance(item.text)
-    utterance.lang = this.tag
-    utterance.rate = item.rate
-    const voice = findVoice(this.tag)
-    if (voice) utterance.voice = voice
-
-    const done = () => {
-      if (this.current !== utterance) return
-      clearTimeout(this.watchdog)
-      this.next()
-    }
-    utterance.onstart = () => {
-      if (this.current !== utterance) return
-      this.onStart()
-      this.onPulse()
-    }
-    utterance.onboundary = () => this.onPulse()
-    utterance.onend = done
-    utterance.onerror = done
-
-    // Holding the utterance also stops Chrome from collecting it mid-sentence.
-    this.current = utterance
-    // Some browsers drop the end event. Don't leave the learner waiting for it.
-    this.watchdog = window.setTimeout(() => {
-      if (this.current !== utterance) return
-      speechSynthesis.cancel()
-      done()
-    }, 6000 + (item.text.length * 220) / item.rate)
-    speechSynthesis.speak(utterance)
-  }
-}
+export const canListen = () => Boolean(recognitionClass())
 
 /* ---------- Listening ---------- */
 
@@ -236,4 +135,26 @@ export function listen({ tag, pauseMs, onHeard, onDone, onError }: ListenOptions
   open()
 
   return { finish, cancel: close }
+}
+
+/**
+ * Opens the microphone for a moment, so that any permission question comes
+ * before the conversation and not in the middle of it. Call from a click.
+ */
+export function checkMicrophone(tag: string): Promise<ListenError | null> {
+  return new Promise((resolve) => {
+    const recognition = new (recognitionClass()!)()
+    let result: ListenError | null = null
+    recognition.lang = tag
+    recognition.onstart = () => recognition.abort()
+    recognition.onerror = (event) => {
+      result = ERRORS[event.error] ?? null
+    }
+    recognition.onend = () => resolve(result)
+    try {
+      recognition.start()
+    } catch {
+      resolve('blocked')
+    }
+  })
 }
