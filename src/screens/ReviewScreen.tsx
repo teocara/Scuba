@@ -9,6 +9,7 @@ interface Props {
   setup: Setup
   turns: Turn[]
   spokenMs: number
+  keyboard: boolean
   onAgain: () => void
   onHome: () => void
 }
@@ -19,7 +20,7 @@ function duration(ms: number) {
   return `${Math.round(seconds / 60)} minutes`
 }
 
-export function ReviewScreen({ tutor, setup, turns, spokenMs, onAgain, onHome }: Props) {
+export function ReviewScreen({ tutor, setup, turns, spokenMs, keyboard, onAgain, onHome }: Props) {
   const [review, setReview] = useState<Review | null>(null)
   const [phrases, setPhrases] = useState<SavedPhrase[]>([])
   const [problem, setProblem] = useState<Problem | null>(null)
@@ -56,7 +57,7 @@ export function ReviewScreen({ tutor, setup, turns, spokenMs, onAgain, onHome }:
             </button>
           </header>
           <h1 className="spoke">
-            You spoke {language.name} for {duration(spokenMs)}
+            {spokenMs ? `You spoke ${language.name} for ${duration(spokenMs)}` : `You had a conversation in ${language.name}`}
           </h1>
           {!review && !problem && <p className="lede">Looking back over what you said…</p>}
           {problem && (
@@ -110,6 +111,7 @@ export function ReviewScreen({ tutor, setup, turns, spokenMs, onAgain, onHome }:
               <h2>Now say these out loud</h2>
               <PhraseList
                 phrases={phrases}
+                keyboard={keyboard}
                 language={language}
                 onSaid={(id) => savePhrases(loadPhrases().filter((p) => p.id !== id))}
               />

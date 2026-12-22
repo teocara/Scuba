@@ -7,6 +7,8 @@ interface Recognition {
   onresult: ((event: { results: SpeechRecognitionResultList }) => void) | null
   onerror: ((event: { error: string }) => void) | null
   onstart: (() => void) | null
+  onaudiostart: (() => void) | null
+  onspeechstart: (() => void) | null
   onend: (() => void) | null
   start(): void
   stop(): void
@@ -22,16 +24,28 @@ export const canListen = () => Boolean(recognitionClass())
 
 /* ---------- Listening ---------- */
 
-export type ListenError = 'blocked' | 'offline' | 'unsupported-language' | 'no-microphone'
+const isAndroid = /android/i.test(navigator.userAgent)
+const isApplePhone =
+  /iphone|ipad|ipod/i.test(navigator.userAgent) || (/mac/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+
+/** Phone browsers often hear nothing unless a tap opened the microphone. */
+export const NEEDS_TAP = isAndroid || isApplePhone
+
+export type ListenError = 'blocked' | 'offline' | 'unsupported-language' | 'no-microphone' | 'failed'
+
+/** How far the microphone has got: waiting for it, it's on, or a voice is coming in. */
+export type MicState = 'opening' | 'on' | 'voice'
 
 export interface ListenOptions {
   tag: string
   /** Silence after speech that ends the turn. */
   pauseMs: number
+  onState?: (state: MicState) => void
   onHeard: (text: string) => void
   /** `text` is empty if nothing was said. `spokenMs` is time spent talking. */
   onDone: (text: string, spokenMs: number) => void
-  onError: (error: ListenError) => void
+  /** `code` is the browser's own name for what went wrong. */
+  onError: (error: ListenError, code: string) => void
 }
 
 export interface Listening {
@@ -51,11 +65,52 @@ const ERRORS: Record<string, ListenError> = {
 
 const NOTHING_SAID_MS = 15_000
 
-export function listen({ tag, pauseMs, onHeard, onDone, onError }: ListenOptions): Listening {
-  const Recognizer = recognitionClass()!
-  // Android repeats earlier results in continuous mode, so there we use short
-  // sessions and stitch them together.
-  const continuous = !/android/i.test(navigator.userAgent)
+/**
+ * The session the browser still has open, if any. Only one can run at a time,
+ * and one started before the last has closed fails or hears nothing.
+ */
+let open: Recognition | null = null
+let whenClosed: (() => void) | null = null
+
+/** Starts a session: at once if possible, to stay within the tap that asked for it. */
+function begin(recognition: Recognition, onRefused: () => void) {
+  const { onend } = recognition
+  recognition.onend = () => {
+    if (open === recognition) {
+      open = null
+      const next = whenClosed
+      whenClosed = null
+      next?.()
+    }
+    onend?.()
+  }
+  const start = () => {
+    open = recognition
+    try {
+      recognition.start()
+    } catch {
+      open = null
+      onRefused()
+    }
+  }
+  if (!open) {
+    start()
+    return
+  }
+  const previous = open
+  whenClosed = start
+  previous.abort()
+  // In case the browser never reports the end.
+  setTimeout(() => {
+    if (open === previous && whenClosed === start) {
+      whenClosed = null
+      start()
+    }
+  }, 1000)
+}
+
+export function listen({ tag, pauseMs, onState, onHeard, onDone, onError }: ListenOptions): Listening {
+  const Recognizer = recognitionClass()
   const glue = /^(ja|zh)/.test(tag) ? '' : ' '
 
   let committed = ''
@@ -64,6 +119,7 @@ export function listen({ tag, pauseMs, onHeard, onDone, onError }: ListenOptions
   let finishing = false
   let firstHeard = 0
   let lastHeard = 0
+  let failure = ''
   let timer = window.setTimeout(() => deliver(), NOTHING_SAID_MS)
   let recognition: Recognition | null = null
 
@@ -72,7 +128,13 @@ export function listen({ tag, pauseMs, onHeard, onDone, onError }: ListenOptions
   const close = () => {
     closed = true
     clearTimeout(timer)
+    if (recognition && whenClosed && open !== recognition) whenClosed = null
     recognition?.abort()
+  }
+  const fail = (error: ListenError, code: string) => {
+    if (closed) return
+    close()
+    onError(error, code)
   }
   const deliver = () => {
     if (closed) return
@@ -88,12 +150,25 @@ export function listen({ tag, pauseMs, onHeard, onDone, onError }: ListenOptions
     recognition?.stop()
   }
 
-  const open = () => {
+  const openSession = () => {
+    if (!Recognizer) {
+      fail('failed', 'no speech recognition')
+      return
+    }
     const r = new Recognizer()
     recognition = r
+    failure = ''
     r.lang = tag
-    r.continuous = continuous
+    // Android repeats earlier results in continuous mode, so there we use short
+    // sessions and stitch them together.
+    r.continuous = !isAndroid
     r.interimResults = true
+    r.onaudiostart = () => {
+      if (!closed && !text()) onState?.('on')
+    }
+    r.onspeechstart = () => {
+      if (!closed) onState?.('voice')
+    }
     r.onresult = (event) => {
       if (closed) return
       session = Array.from(event.results, (result) => result[0].transcript.trim())
@@ -110,29 +185,27 @@ export function listen({ tag, pauseMs, onHeard, onDone, onError }: ListenOptions
     }
     r.onerror = (event) => {
       if (closed) return
+      failure = event.error
       const error = ERRORS[event.error]
-      if (error) {
-        close()
-        onError(error)
-      } else if (event.error === 'no-speech' && !text()) {
-        deliver()
-      }
+      if (error && !text()) fail(error, event.error)
     }
     r.onend = () => {
       if (closed) return
       committed = text()
       session = ''
       if (finishing) deliver()
-      else open()
+      else if (committed) {
+        // The browser stopped by itself, but the learner may only be pausing.
+        // On iPhones a session can't be reopened without another tap.
+        if (failure || isApplePhone) deliver()
+        else openSession()
+      } else if (failure && failure !== 'no-speech') fail('failed', failure)
+      else deliver()
     }
-    try {
-      r.start()
-    } catch {
-      close()
-      onError('blocked')
-    }
+    begin(r, () => fail('blocked', 'refused to start'))
   }
-  open()
+  onState?.('opening')
+  openSession()
 
   return { finish, cancel: close }
 }
@@ -151,10 +224,6 @@ export function checkMicrophone(tag: string): Promise<ListenError | null> {
       result = ERRORS[event.error] ?? null
     }
     recognition.onend = () => resolve(result)
-    try {
-      recognition.start()
-    } catch {
-      resolve('blocked')
-    }
+    begin(recognition, () => resolve('blocked'))
   })
 }

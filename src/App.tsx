@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { KeyDialog } from './KeyDialog'
-import { Conversation } from './lib/conversation'
+import { Conversation, type TurnMode } from './lib/conversation'
 import { nativeName } from './lib/native'
 import { languageOf, levelOf, sceneOf } from './lib/options'
 import { ON_PLAN, sampleReady, ttsReady } from './lib/plan'
 import { PlanTutor } from './lib/plan-tutor'
-import { canListen, checkMicrophone } from './lib/speech'
+import { canListen, checkMicrophone, NEEDS_TAP } from './lib/speech'
 import { loadKey, loadPhrases, loadSettings, saveKey, saveSettings, type Settings } from './lib/store'
 import { explain, TutorError, type Setup, type Turn, type Tutor } from './lib/tutor'
 import { unlockSpeech } from './lib/voice'
@@ -37,6 +37,7 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>({ name: 'home' })
   const [starting, setStarting] = useState(false)
   const [problem, setProblem] = useState('')
+  const [blocked, setBlocked] = useState(false)
   const [keyDialog, setKeyDialog] = useState<'closed' | 'open' | 'before-start'>('closed')
 
   const change = (update: Partial<Settings>) => {
@@ -45,7 +46,11 @@ export default function App() {
     saveSettings(next)
   }
 
-  const start = async (key = apiKey) => {
+  // Where the browser has no speech recognition, the keyboard's is the only way.
+  const keyboard = settings.keyboard || !canListen()
+  const modeFor = (keyboard: boolean): TurnMode => (keyboard ? 'keyboard' : NEEDS_TAP ? 'tap' : 'auto')
+
+  const start = async (key = apiKey, byKeyboard = keyboard) => {
     if (!ON_PLAN && !key) {
       setKeyDialog('before-start')
       return
@@ -63,19 +68,21 @@ export default function App() {
     }
     setStarting(true)
     setProblem('')
+    setBlocked(false)
     try {
       const [microphone, tutor] = await Promise.all([
-        checkMicrophone(setup.language.speech),
+        byKeyboard ? null : checkMicrophone(setup.language.speech),
         createTutor(key, setup, settings.fast),
       ])
       if (microphone === 'blocked') {
+        setBlocked(true)
         throw new TutorError({
           text: ON_PLAN
-            ? 'The microphone isn’t on yet. If you just allowed it, tap Start talking again. The Claude apps can’t use it here, so open this page in Chrome or Edge.'
+            ? 'The microphone isn’t on yet. If you just allowed it, tap Start talking again. If it keeps happening, use your keyboard’s microphone.'
             : 'The microphone is blocked. Allow it for this site in your browser settings, then try again.',
         })
       }
-      const conversation = new Conversation(tutor, setup)
+      const conversation = new Conversation(tutor, setup, modeFor(byKeyboard))
       setScreen({ name: 'talk', conversation, tutor, setup })
       conversation.start()
     } catch (error) {
@@ -88,25 +95,21 @@ export default function App() {
 
   const goHome = () => setScreen({ name: 'home' })
 
-  if (!canListen()) {
-    return (
-      <main className="unsupported">
-        <h1>Vivavoce needs a browser that can hear you</h1>
-        <p>This one can’t recognise speech. Open this page in Chrome, Edge or Safari.</p>
-      </main>
-    )
-  }
-
   return (
     <>
       {screen.name === 'home' && (
-        <Home settings={settings} onChange={change} onStart={() => void start()} starting={starting} problem={problem} onEditKey={() => setKeyDialog('open')} />
+        <Home settings={settings} onChange={change} onStart={() => void start()} starting={starting} problem={problem} onUseKeyboard={blocked ? () => { change({ keyboard: true }); void start(apiKey, true) } : undefined} onEditKey={() => setKeyDialog('open')} />
       )}
       {screen.name === 'talk' && (
         <Talk
           conversation={screen.conversation}
           setup={screen.setup}
           showWords={settings.showWords ?? settings.level === 'beginner'}
+          keyboard={keyboard}
+          onKeyboard={(next) => {
+            change({ keyboard: next })
+            screen.conversation.setMode(modeFor(next))
+          }}
           onShowWords={(showWords) => change({ showWords })}
           onEditKey={() => {
             screen.conversation.end()
@@ -128,6 +131,7 @@ export default function App() {
           setup={screen.setup}
           turns={screen.turns}
           spokenMs={screen.spokenMs}
+          keyboard={keyboard}
           onAgain={() => void start()}
           onHome={goHome}
         />

@@ -1,4 +1,4 @@
-import { listen, type ListenError, type Listening } from './speech'
+import { listen, type ListenError, type Listening, type MicState } from './speech'
 import { takeSentences } from './text'
 import { explain, OPENING, type Help, type Message, type Problem, type Setup, type Turn, type Tutor } from './tutor'
 import { createVoice, type Voice } from './voice'
@@ -14,16 +14,28 @@ export interface Snapshot {
   turns: Turn[]
   spokenMs: number
   help: Help | 'loading' | null
+  /** Null when the microphone is off. */
+  mic: MicState | null
   problem: Problem | null
+  /** The microphone let the learner down, so offer another way to speak. */
+  unheard: boolean
   noVoice: boolean
 }
 
 const LISTEN_PROBLEMS: Record<ListenError, string> = {
-  blocked: 'The microphone is blocked. Allow it for this site in your browser settings, then tap Talk.',
+  blocked:
+    'The browser won’t let this page listen. Allow the microphone for this site. On an iPhone, also turn on Dictation in Settings, under General, Keyboard.',
   offline: 'Your browser’s speech recognition needs a connection. Check yours, then tap Talk.',
   'unsupported-language': 'This browser can’t recognise that language. Try Chrome, or pick another language.',
   'no-microphone': 'No microphone found. Connect one, then tap Talk.',
+  failed: 'The browser’s speech recognition stopped. Tap Talk to try again.',
 }
+
+/**
+ * How the learner's turn begins: by itself, with a tap, or through the
+ * keyboard's own microphone.
+ */
+export type TurnMode = 'auto' | 'tap' | 'keyboard'
 
 /**
  * One spoken conversation. The turns alternate on their own: the partner
@@ -37,7 +49,9 @@ export class Conversation {
     turns: [],
     spokenMs: 0,
     help: null,
+    mic: null,
     problem: null,
+    unheard: false,
     noVoice: false,
   }
   private subscribers = new Set<() => void>()
@@ -45,6 +59,7 @@ export class Conversation {
   private speaker: Voice
   private tutor: Tutor
   private setup: Setup
+  mode: TurnMode
   private listening: Listening | null = null
   private request: AbortController | null = null
   /** Goes up whenever the floor changes hands, so late events can be ignored. */
@@ -53,7 +68,8 @@ export class Conversation {
   private partial = ''
   private onPulse: () => void = () => {}
 
-  constructor(tutor: Tutor, setup: Setup) {
+  constructor(tutor: Tutor, setup: Setup, mode: TurnMode) {
+    this.mode = mode
     this.tutor = tutor
     this.setup = setup
     this.speaker = createVoice(setup.language.speech)
@@ -116,15 +132,53 @@ export class Conversation {
     }
   }
 
+  /** Stops the partner without opening the microphone. */
+  hush = () => {
+    this.takeFloor()
+    this.set({ phase: 'waiting' })
+  }
+
   /** Try the partner's reply again after an error. */
   retry = () => void this.partnerTurn()
+
+  /** Something said through the keyboard's microphone. */
+  sayText = (text: string) => {
+    this.takeFloor()
+    this.heardTurn(text, 0)
+  }
+
+  /** The partner has finished. */
+  private passTurn() {
+    if (this.mode === 'auto') this.learnerTurn()
+    else this.set({ phase: 'waiting' })
+  }
+
+  setMode(mode: TurnMode) {
+    this.mode = mode
+    if (this.snapshot.phase === 'listening') {
+      this.takeFloor()
+      this.set({ phase: 'waiting', mic: null })
+    }
+    this.set({ problem: null, unheard: false })
+  }
+
+  private heardTurn(text: string, spokenMs: number) {
+    this.history.push({ role: 'user', content: text })
+    this.set({
+      heard: text,
+      mic: null,
+      turns: [...this.snapshot.turns, { who: 'learner', text }],
+      spokenMs: this.snapshot.spokenMs + spokenMs,
+    })
+    void this.partnerTurn()
+  }
 
   repeatSlower = async () => {
     const step = this.takeFloor()
     this.set({ phase: 'speaking', heard: '', problem: null })
     this.speaker.say(this.snapshot.line, this.setup.level.rate * 0.75)
     await this.speaker.finished()
-    if (step === this.step) this.learnerTurn()
+    if (step === this.step) this.passTurn()
   }
 
   getHelp = async () => {
@@ -154,10 +208,13 @@ export class Conversation {
     const step = this.takeFloor()
     // Keep a finished suggestion on screen while the learner tries it.
     const help = this.snapshot.help === 'loading' ? null : this.snapshot.help
-    this.set({ phase: 'listening', heard: '', problem: null, help })
+    this.set({ phase: 'listening', heard: '', problem: null, unheard: false, help })
     this.listening = listen({
       tag: this.setup.language.speech,
       pauseMs: this.setup.level.pauseMs,
+      onState: (mic) => {
+        if (step === this.step) this.set({ mic })
+      },
       onHeard: (heard) => {
         if (step !== this.step) return
         this.onPulse()
@@ -166,19 +223,32 @@ export class Conversation {
       onDone: (text, spokenMs) => {
         if (step !== this.step) return
         if (!text) {
-          this.set({ phase: 'waiting' })
+          const { mic } = this.snapshot
+          this.set({
+            phase: 'waiting',
+            mic: null,
+            unheard: true,
+            problem: {
+              text:
+                mic === 'voice'
+                  ? 'The microphone picked up a voice, but the browser couldn’t make out any words. Tap Talk to try again.'
+                  : mic === 'on'
+                    ? 'The microphone was on, but no voice came through. Tap Talk to try again.'
+                    : 'The microphone never came on. Tap Talk to try again.',
+            },
+          })
           return
         }
-        this.history.push({ role: 'user', content: text })
-        this.set({
-          heard: text,
-          turns: [...this.snapshot.turns, { who: 'learner', text }],
-          spokenMs: this.snapshot.spokenMs + spokenMs,
-        })
-        void this.partnerTurn()
+        this.heardTurn(text, spokenMs)
       },
-      onError: (error) => {
-        if (step === this.step) this.set({ phase: 'waiting', problem: { text: LISTEN_PROBLEMS[error] } })
+      onError: (error, code) => {
+        if (step !== this.step) return
+        this.set({
+          phase: 'waiting',
+          mic: null,
+          unheard: true,
+          problem: { text: `${LISTEN_PROBLEMS[error]} (Browser message: ${code})` },
+        })
       },
     })
   }
@@ -220,6 +290,6 @@ export class Conversation {
     }
 
     await this.speaker.finished()
-    if (step === this.step) this.learnerTurn()
+    if (step === this.step) this.passTurn()
   }
 }

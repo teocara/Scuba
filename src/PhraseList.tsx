@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Language } from './lib/options'
-import { listen, type Listening } from './lib/speech'
+import { canListen, listen, type Listening } from './lib/speech'
 import type { SavedPhrase } from './lib/store'
 import { compareSpeech } from './lib/text'
+import { SpeakField } from './SpeakField'
 import { createVoice, type Voice } from './lib/voice'
 
 const PASS = 0.8
@@ -10,11 +11,13 @@ const PASS = 0.8
 interface Props {
   phrases: SavedPhrase[]
   language: Language
+  /** Speak through the keyboard's microphone. */
+  keyboard: boolean
   onSaid: (id: string) => void
 }
 
 /** Phrases to hear and then say aloud. Words that weren't caught are marked. */
-export function PhraseList({ phrases, language, onSaid }: Props) {
+export function PhraseList({ phrases, language, keyboard, onSaid }: Props) {
   const [active, setActive] = useState<string | null>(null)
   const [heard, setHeard] = useState<Record<string, string>>({})
   const [problem, setProblem] = useState('')
@@ -42,27 +45,33 @@ export function PhraseList({ phrases, language, onSaid }: Props) {
     speaker.current.say(phrase.text, 0.8)
   }
 
+  const byKeyboard = keyboard || !canListen()
+
+  const check = (phrase: SavedPhrase, text: string) => {
+    setActive(null)
+    if (!text) return
+    setHeard((all) => ({ ...all, [phrase.id]: text }))
+    if (compareSpeech(phrase.text, text, language.speech).score >= PASS) onSaid(phrase.id)
+  }
+
   const say = (phrase: SavedPhrase) => {
     if (active === phrase.id) {
+      if (byKeyboard) setActive(null)
       listening.current?.finish()
       return
     }
     quiet()
     setProblem('')
     setActive(phrase.id)
+    if (byKeyboard) return
     listening.current = listen({
       tag: language.speech,
       pauseMs: 1500,
       onHeard: () => {},
-      onDone: (text) => {
+      onDone: (text) => check(phrase, text),
+      onError: (_error, code) => {
         setActive(null)
-        if (!text) return
-        setHeard((all) => ({ ...all, [phrase.id]: text }))
-        if (compareSpeech(phrase.text, text, language.speech).score >= PASS) onSaid(phrase.id)
-      },
-      onError: () => {
-        setActive(null)
-        setProblem('Couldn’t listen. Check that the microphone is allowed for this site and that you’re online.')
+        setProblem(`Couldn’t listen. Check that the microphone is allowed for this site and that you’re online. (Browser message: ${code})`)
       },
     })
   }
@@ -109,11 +118,12 @@ export function PhraseList({ phrases, language, onSaid }: Props) {
                   type="button"
                   className={active === phrase.id ? 'primary' : 'quiet'}
                   onClick={() => say(phrase)}
-                  aria-label={active === phrase.id ? 'Listening. Tap when done' : `Say “${phrase.text}”`}
+                  aria-label={active === phrase.id ? (byKeyboard ? 'Cancel' : 'Listening. Tap when done') : `Say “${phrase.text}”`}
                 >
-                  {active === phrase.id ? 'Listening…' : 'Say it'}
+                  {active === phrase.id ? (byKeyboard ? 'Cancel' : 'Listening…') : 'Say it'}
                 </button>
               </div>
+              {byKeyboard && active === phrase.id && <SpeakField language={language} onSend={(text) => check(phrase, text)} />}
             </li>
           )
         })}

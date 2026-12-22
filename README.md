@@ -25,8 +25,10 @@ The same app is built in two ways:
 | Claude is paid for by | The viewer's Claude plan | An Anthropic API key they enter |
 | Voices | Claude's where the language is offered, else the device's | The device's |
 
-Both need a browser with speech recognition: Chrome, Edge or Safari, not Firefox.
-The claude.ai version can't use the microphone inside the Claude apps.
+The microphone needs a browser with speech recognition: Chrome, Edge or Safari.
+Phones only listen reliably after a tap, so there you tap Talk for each turn.
+Where the browser can't listen (Firefox, the Claude apps, some phones), the app
+takes speech through the phone keyboard's own microphone.
 
 The artifact needs these capabilities declared: `sample`, `speech`, `tts` and
 `ui` (`{"claims": "all"}`).

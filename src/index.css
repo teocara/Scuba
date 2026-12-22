@@ -357,7 +357,40 @@ button:disabled {
   font-size: 0.9375rem;
 }
 
-/* API key, unsupported browser */
+/* Speaking through the keyboard */
+
+.speak-field {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+  width: min(100%, 34rem);
+  text-align: left;
+}
+.speak-field label {
+  font-weight: 700;
+}
+.speak-field textarea {
+  width: 100%;
+  padding: 0.75rem 0.9rem;
+  border: 0;
+  border-radius: 0.6rem;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}
+.speak-field .fine {
+  margin-top: 0;
+}
+.link {
+  min-height: 2.75rem;
+  border: 0;
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* API key */
 
 dialog {
   width: min(32rem, calc(100vw - 2rem));
@@ -395,16 +428,6 @@ dialog a {
 dialog .row {
   margin-top: 1.25rem;
 }
-.unsupported {
-  max-width: 34rem;
-  padding: 15vh 1.5rem;
-}
-.unsupported h1 {
-  margin-bottom: 1rem;
-  font-size: 2.5rem;
-  line-height: 1.05;
-}
-
 .visually-hidden {
   position: absolute;
   width: 1px;

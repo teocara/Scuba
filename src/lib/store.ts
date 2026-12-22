@@ -9,6 +9,8 @@ export interface Settings {
   showWords: boolean | null
   /** Quicker replies from a simpler model. Only used on a Claude plan. */
   fast: boolean
+  /** Speak through the phone keyboard's microphone, not the browser's. */
+  keyboard: boolean
 }
 
 export interface SavedPhrase {
@@ -43,6 +45,7 @@ export function loadSettings(): Settings {
     scene: 'cafe',
     showWords: null,
     fast: false,
+    keyboard: false,
   }
   return { ...defaults, ...read<Partial<Settings>>('settings', {}) }
 }

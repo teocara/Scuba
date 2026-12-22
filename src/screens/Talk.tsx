@@ -1,13 +1,17 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { Fields } from '../Fields'
 import type { Conversation, Phase } from '../lib/conversation'
+import { canListen } from '../lib/speech'
 import type { Setup } from '../lib/tutor'
+import { SpeakField } from '../SpeakField'
 
 interface Props {
   conversation: Conversation
   setup: Setup
   showWords: boolean
   onShowWords: (show: boolean) => void
+  keyboard: boolean
+  onKeyboard: (keyboard: boolean) => void
   onEditKey: () => void
   onEnd: () => void
 }
@@ -45,7 +49,7 @@ function useScreenAwake() {
   }, [])
 }
 
-export function Talk({ conversation, setup, showWords, onShowWords, onEditKey, onEnd }: Props) {
+export function Talk({ conversation, setup, showWords, onShowWords, keyboard, onKeyboard, onEditKey, onEnd }: Props) {
   const state = useSyncExternalStore(conversation.subscribe, conversation.getSnapshot)
   const energy = useRef(0)
   useScreenAwake()
@@ -58,7 +62,7 @@ export function Talk({ conversation, setup, showWords, onShowWords, onEditKey, o
     [conversation],
   )
 
-  const { phase, line, heard, help, problem, noVoice } = state
+  const { phase, line, heard, help, problem, unheard, mic, noVoice } = state
   const { language, scene } = setup
   const name = language.partner
   const started = state.turns.length > 0
@@ -70,8 +74,14 @@ export function Talk({ conversation, setup, showWords, onShowWords, onEditKey, o
   const status: Record<Phase, string> = {
     speaking: `${name} is speaking`,
     thinking: started ? `${name} is thinking` : `${name} is on the way`,
-    listening: heard ? 'Listening. Pause when you’ve finished.' : `Your turn. ${name} is listening.`,
-    waiting: 'Tap Talk when you’re ready.',
+    listening: heard
+      ? 'Listening. Pause when you’ve finished.'
+      : mic === 'voice'
+        ? 'Your turn. I can hear a voice.'
+        : mic === 'on'
+          ? 'Your turn. The microphone is on.'
+          : 'Your turn. Opening the microphone…',
+    waiting: keyboard ? 'Your turn.' : 'Your turn. Tap Talk, then speak.',
     ended: '',
   }
 
@@ -156,6 +166,10 @@ export function Talk({ conversation, setup, showWords, onShowWords, onEditKey, o
             </p>
           )}
 
+          {keyboard && !owedReply && phase === 'waiting' && (
+            <SpeakField language={language} onSend={conversation.sayText} />
+          )}
+
           <div className="controls">
             <button
               type="button"
@@ -165,15 +179,15 @@ export function Talk({ conversation, setup, showWords, onShowWords, onEditKey, o
             >
               Repeat slower
             </button>
-            <button
+            {keyboard && phase !== 'speaking' ? <span /> : <button
               type="button"
               className="mic"
               data-phase={phase}
-              onClick={conversation.talk}
+              onClick={keyboard ? conversation.hush : conversation.talk}
               disabled={phase === 'thinking' || owedReply}
             >
               {ACTION[phase]}
-            </button>
+            </button>}
             <button
               type="button"
               className="quiet"
@@ -184,6 +198,11 @@ export function Talk({ conversation, setup, showWords, onShowWords, onEditKey, o
             </button>
           </div>
           <p className="status">{owedReply ? '' : status[phase]}</p>
+          {canListen() && (keyboard || unheard || conversation.mode !== 'auto') && (
+            <button type="button" className={unheard ? 'primary' : 'link'} onClick={() => onKeyboard(!keyboard)}>
+              {keyboard ? 'Use the Talk button' : 'Use keyboard microphone'}
+            </button>
+          )}
         </div>
       }
     />

@@ -13,6 +13,7 @@ interface Props {
   onStart: () => void
   starting: boolean
   problem: string
+  onUseKeyboard?: () => void
   onEditKey: () => void
 }
 
@@ -39,7 +40,7 @@ function Pick({ label, value, options, onChange }: PickProps) {
   )
 }
 
-function Unsaid({ code }: { code: string }) {
+function Unsaid({ code, keyboard }: { code: string; keyboard: boolean }) {
   // Read once, so a phrase stays on screen after it has been said.
   const [phrases] = useState(() =>
     loadPhrases()
@@ -52,6 +53,7 @@ function Unsaid({ code }: { code: string }) {
       <h2>From earlier conversations</h2>
       <PhraseList
         phrases={phrases}
+        keyboard={keyboard}
         language={languageOf(code)}
         onSaid={(id) => savePhrases(loadPhrases().filter((p) => p.id !== id))}
       />
@@ -59,7 +61,7 @@ function Unsaid({ code }: { code: string }) {
   )
 }
 
-export function Home({ settings, onChange, onStart, starting, problem, onEditKey }: Props) {
+export function Home({ settings, onChange, onStart, starting, problem, onUseKeyboard, onEditKey }: Props) {
   const language = languageOf(settings.language)
   const greeting = useRef<Voice | null>(null)
   useEffect(() => () => greeting.current?.cancel(), [])
@@ -150,11 +152,16 @@ export function Home({ settings, onChange, onStart, starting, problem, onEditKey
             </p>
           </div>
           {problem && (
-            <p className="problem" role="alert">
-              {problem}
-            </p>
+            <div className="problem" role="alert">
+              <p>{problem}</p>
+              {onUseKeyboard && (
+                <button type="button" className="quiet" onClick={onUseKeyboard}>
+                  Use keyboard microphone
+                </button>
+              )}
+            </div>
           )}
-          <Unsaid key={language.code} code={language.code} />
+          <Unsaid key={language.code} code={language.code} keyboard={settings.keyboard} />
         </>
       }
     />
