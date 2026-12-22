@@ -8,6 +8,7 @@ export interface Language {
 }
 
 export const LANGUAGES: Language[] = [
+  { code: 'sv', speech: 'sv-SE', name: 'Swedish', hello: 'Hej!', partner: 'Elin' },
   { code: 'es', speech: 'es-ES', name: 'Spanish', hello: '¡Hola!', partner: 'Lucía' },
   { code: 'it', speech: 'it-IT', name: 'Italian', hello: 'Ciao!', partner: 'Giulia' },
   { code: 'fr', speech: 'fr-FR', name: 'French', hello: 'Salut !', partner: 'Camille' },
@@ -15,7 +16,6 @@ export const LANGUAGES: Language[] = [
   { code: 'pt', speech: 'pt-BR', name: 'Portuguese', hello: 'Olá!', partner: 'Rafaela' },
   { code: 'en', speech: 'en-US', name: 'English', hello: 'Hello!', partner: 'Sam' },
   { code: 'nl', speech: 'nl-NL', name: 'Dutch', hello: 'Hoi!', partner: 'Sanne' },
-  { code: 'sv', speech: 'sv-SE', name: 'Swedish', hello: 'Hej!', partner: 'Elin' },
   { code: 'pl', speech: 'pl-PL', name: 'Polish', hello: 'Cześć!', partner: 'Kasia' },
   { code: 'ja', speech: 'ja-JP', name: 'Japanese', hello: 'こんにちは', partner: 'Yuki' },
   { code: 'ko', speech: 'ko-KR', name: 'Korean', hello: '안녕하세요', partner: 'Jimin' },

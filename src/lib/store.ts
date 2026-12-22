@@ -34,10 +34,9 @@ const write = (key: string, value: unknown) => {
 }
 
 export function loadSettings(): Settings {
-  const device = navigator.language.slice(0, 2)
   const defaults: Settings = {
-    language: device === 'es' ? 'en' : 'es',
-    native: device,
+    language: 'sv',
+    native: 'en',
     level: 'beginner',
     scene: 'cafe',
     showWords: null,
