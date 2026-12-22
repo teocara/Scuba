@@ -1,0 +1,80 @@
+import { useEffect, useRef, useState } from 'react'
+import type { Language } from './lib/options'
+import { createVoice, voiceChoices, type Voice } from './lib/voice'
+import { usePlan } from './lib/usePlan'
+
+interface Props {
+  language: Language
+  /** Empty when the app picks. */
+  current: string
+  onChoose: (id: string) => void
+  onClose: () => void
+}
+
+/** Try the voices for a language and keep one. */
+export function VoiceDialog({ language, current, onChoose, onClose }: Props) {
+  const { sound } = usePlan()
+  const ref = useRef<HTMLDialogElement>(null)
+  const voice = useRef<Voice | null>(null)
+  const [, setLoaded] = useState(0)
+
+  useEffect(() => {
+    const dialog = ref.current
+    if (dialog && !dialog.open) dialog.showModal()
+    // The device's voices can arrive late.
+    const loaded = () => setLoaded((n) => n + 1)
+    window.speechSynthesis?.addEventListener?.('voiceschanged', loaded)
+    return () => {
+      voice.current?.cancel()
+      window.speechSynthesis?.removeEventListener?.('voiceschanged', loaded)
+    }
+  }, [])
+
+  const choices = voiceChoices(language.speech)
+  const selected = choices.some((c) => c.id === current) ? current : ''
+
+  const choose = (id: string) => {
+    onChoose(id)
+    voice.current?.cancel()
+    voice.current = createVoice(language.speech, id)
+    voice.current.say(language.sample, 0.95)
+  }
+
+  return (
+    <dialog ref={ref} onClose={onClose} aria-labelledby="voice-title">
+      <h2 id="voice-title">{language.partner}’s voice</h2>
+      {choices.length ? (
+        <p>Tap a voice to hear it. The last one you tap is the one {language.partner} will use.</p>
+      ) : (
+        <p>There’s no {language.name} voice here yet. Add one in your device’s speech settings, then reload this page.</p>
+      )}
+      {sound.drawn && !sound.on && (
+        <p className="fine">To hear Claude’s voices, close this and tap the sound button at the top first.</p>
+      )}
+      <fieldset>
+        <legend className="visually-hidden">Voice</legend>
+        {[{ id: '', label: 'Best available', note: undefined }, ...choices].map((c) => (
+          <label key={c.id} className="voice">
+            <input
+              type="radio"
+              name="voice"
+              checked={selected === c.id}
+              onChange={() => choose(c.id)}
+              onClick={() => selected === c.id && choose(c.id)}
+            />
+            <span>
+              {c.label}
+              {c.note && <small>{c.note}</small>}
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      <p className="fine">
+        The most natural free voices are in Microsoft Edge on a computer. Look for “Natural” in the name.
+      </p>
+      <button type="button" className="primary" onClick={() => ref.current?.close()}>
+        Done
+      </button>
+    </dialog>
+  )
+}

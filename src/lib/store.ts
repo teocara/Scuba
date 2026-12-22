@@ -11,6 +11,8 @@ export interface Settings {
   fast: boolean
   /** Speak through the phone keyboard's microphone, not the browser's. */
   keyboard: boolean
+  /** The chosen voice for each language, by language code. */
+  voices: Record<string, string>
 }
 
 export interface SavedPhrase {
@@ -46,6 +48,7 @@ export function loadSettings(): Settings {
     showWords: null,
     fast: false,
     keyboard: false,
+    voices: {},
   }
   return { ...defaults, ...read<Partial<Settings>>('settings', {}) }
 }

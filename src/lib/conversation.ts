@@ -259,21 +259,29 @@ export class Conversation {
     const { language, level } = this.setup
     this.set({ phase: 'thinking', line: '', help: null, problem: null })
     this.speaker.onStart = () => {
+      // A voice is playing, so any earlier silence is over.
+      if (this.snapshot.noVoice) this.set({ noVoice: false })
       if (step === this.step && this.snapshot.phase === 'thinking') this.set({ phase: 'speaking' })
     }
 
     let received = ''
     let buffer = ''
+    let begun = false
     try {
       const onText = (delta: string) => {
         if (step !== this.step) return
         received += delta
         this.partial = received.trim()
         this.set({ line: this.partial })
-        // Speak each sentence as soon as it's complete, to keep the wait short.
-        const { ready, rest } = takeSentences(buffer + delta, language.speech)
+        buffer += delta
+        if (begun) return
+        // Speak the first sentence at once, to keep the wait short. The rest
+        // follows in one go, because a voice sounds choppy sentence by sentence.
+        const { ready, rest } = takeSentences(buffer, language.speech)
+        if (!ready.length) return
+        begun = true
         buffer = rest
-        for (const sentence of ready) this.speaker.say(sentence, level.rate)
+        this.speaker.say(ready.join(' '), level.rate)
       }
       const { line, content } = await this.tutor.reply(this.history, onText, request.signal)
       if (step !== this.step) return

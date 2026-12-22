@@ -10,6 +10,7 @@ import { loadKey, loadPhrases, loadSettings, saveKey, saveSettings, type Setting
 import { explain, TutorError, type Setup, type Turn, type Tutor } from './lib/tutor'
 import { unlockSpeech } from './lib/voice'
 import { Home } from './screens/Home'
+import { VoiceDialog } from './VoiceDialog'
 import { ReviewScreen } from './screens/ReviewScreen'
 import { Talk } from './screens/Talk'
 
@@ -35,6 +36,7 @@ export default function App() {
   const [settings, setSettings] = useState(loadSettings)
   const [apiKey, setApiKey] = useState(loadKey)
   const [screen, setScreen] = useState<Screen>({ name: 'home' })
+  const [voiceDialog, setVoiceDialog] = useState(false)
   const [starting, setStarting] = useState(false)
   const [problem, setProblem] = useState('')
   const [blocked, setBlocked] = useState(false)
@@ -98,7 +100,7 @@ export default function App() {
   return (
     <>
       {screen.name === 'home' && (
-        <Home settings={settings} onChange={change} onStart={() => void start()} starting={starting} problem={problem} onUseKeyboard={blocked ? () => { change({ keyboard: true }); void start(apiKey, true) } : undefined} onEditKey={() => setKeyDialog('open')} />
+        <Home settings={settings} onChange={change} onStart={() => void start()} starting={starting} problem={problem} onUseKeyboard={blocked ? () => { change({ keyboard: true }); void start(apiKey, true) } : undefined} onEditKey={() => setKeyDialog('open')} onEditVoice={() => setVoiceDialog(true)} />
       )}
       {screen.name === 'talk' && (
         <Talk
@@ -134,6 +136,14 @@ export default function App() {
           keyboard={keyboard}
           onAgain={() => void start()}
           onHome={goHome}
+        />
+      )}
+      {voiceDialog && (
+        <VoiceDialog
+          language={languageOf(settings.language)}
+          current={settings.voices[settings.language] ?? ''}
+          onChoose={(id) => change({ voices: { ...settings.voices, [settings.language]: id } })}
+          onClose={() => setVoiceDialog(false)}
         />
       )}
       {keyDialog !== 'closed' && (

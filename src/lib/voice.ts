@@ -1,5 +1,7 @@
 // Voices for the partner: the device's own, or a Claude voice where one is offered.
-import { plan, type Tts, type TtsError } from './plan'
+import { languageOf } from './options'
+import { loadSettings } from './store'
+import { plan, watchPlan, type Tts, type TtsError } from './plan'
 
 export interface Voice {
   /** Called when there is sound, so the screen can move with the voice. */
@@ -15,13 +17,27 @@ export interface Voice {
   cancel(): void
 }
 
-function findVoice(tag: string): SpeechSynthesisVoice | undefined {
-  const norm = (s: string) => s.replace('_', '-').toLowerCase()
+const norm = (tag: string) => tag.replace('_', '-').toLowerCase()
+
+/** Higher is more natural. Browsers only hint at quality, in names and ids. */
+function quality(voice: SpeechSynthesisVoice) {
+  const label = `${voice.name} ${voice.voiceURI}`
+  if (/natural|neural|premium/i.test(label)) return 4
+  if (/enhanced|siri|network/i.test(label)) return 3
+  if (/google|online/i.test(label)) return 2
+  if (/espeak|eloquence|compact/i.test(label)) return 0
+  return 1
+}
+
+/** The device's voices for a language, best first. */
+export function deviceVoices(tag: string): SpeechSynthesisVoice[] {
+  if (!('speechSynthesis' in window)) return []
   const wanted = norm(tag)
-  const sameLanguage = speechSynthesis.getVoices().filter((v) => norm(v.lang).split('-')[0] === wanted.split('-')[0])
-  const rank = (v: SpeechSynthesisVoice) =>
-    (norm(v.lang) === wanted ? 4 : 0) + (/natural|premium|enhanced|google|siri/i.test(v.name) ? 2 : 0) + (v.default ? 1 : 0)
-  return sameLanguage.sort((a, b) => rank(b) - rank(a))[0]
+  const rank = (v: SpeechSynthesisVoice) => (norm(v.lang) === wanted ? 10 : 0) + quality(v) + (v.default ? 0.5 : 0)
+  return speechSynthesis
+    .getVoices()
+    .filter((v) => norm(v.lang).split('-')[0] === wanted.split('-')[0])
+    .sort((a, b) => rank(b) - rank(a))
 }
 
 /** iOS only allows speech after a tap has triggered some. Call from a click. */
@@ -37,13 +53,20 @@ class BrowserVoice implements Voice {
   private waiting: (() => void)[] = []
   private watchdog = 0
   private tag: string
+  private uri?: string
   /** Called when a word starts, so the screen can move with the voice. */
   onPulse: () => void = () => {}
   onStart: () => void = () => {}
   onSilenced: () => void = () => {}
 
-  constructor(tag: string) {
+  constructor(tag: string, uri?: string) {
     this.tag = tag
+    this.uri = uri
+  }
+
+  private voice() {
+    const voices = deviceVoices(this.tag)
+    return voices.find((v) => v.voiceURI === this.uri) ?? voices[0]
   }
 
   /** Voices load late in some browsers, so wait briefly before giving up. */
@@ -53,7 +76,7 @@ class BrowserVoice implements Voice {
       if (speechSynthesis.getVoices().length) break
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
-    return Boolean(findVoice(this.tag))
+    return Boolean(this.voice())
   }
 
   say(text: string, rate: number) {
@@ -90,7 +113,7 @@ class BrowserVoice implements Voice {
     const utterance = new SpeechSynthesisUtterance(item.text)
     utterance.lang = this.tag
     utterance.rate = item.rate
-    const voice = findVoice(this.tag)
+    const voice = this.voice()
     if (voice) utterance.voice = voice
 
     const done = () => {
@@ -123,6 +146,11 @@ class BrowserVoice implements Voice {
 let playing: ClaudeVoice | null = null
 let watched = false
 
+let soundWasOn = false
+watchPlan(() => {
+  if (plan.sound.drawn && plan.sound.on) soundWasOn = true
+})
+
 const hearFrom = (voice: ClaudeVoice) => {
   playing = voice
 }
@@ -145,8 +173,10 @@ function watch(tts: Tts) {
 class ClaudeVoice implements Voice {
   private tts: Tts
   private tag: string
+  private name?: string
   /** Takes over if the Claude voice fails or runs out. */
   private backup: BrowserVoice | null = null
+  private meanwhile: BrowserVoice | null = null
   private silenced = false
   private pending = 0
   private round = 0
@@ -156,8 +186,9 @@ class ClaudeVoice implements Voice {
   onStart: () => void = () => {}
   onSilenced: () => void = () => {}
 
-  constructor(tts: Tts, tag: string) {
+  constructor(tts: Tts, tag: string, name?: string) {
     this.tts = tts
+    this.name = name
     this.tag = tag
     watch(tts)
   }
@@ -172,9 +203,16 @@ class ClaudeVoice implements Voice {
       this.backup.say(text, rate)
       return
     }
+    if (!plan.sound.on) {
+      // Off since the page loaded: let the device speak meanwhile. Switched
+      // off by the learner: stay quiet and show the words.
+      if (soundWasOn) this.onSilenced()
+      else this.interim().say(text, rate)
+      return
+    }
     hearFrom(this)
     const round = this.round
-    const line = [{ text, rate, language: this.tag }]
+    const line = [{ text, rate, language: this.tag, ...(this.name ? { voice: this.name } : {}) }]
     // The first line replaces anything still playing. The rest join it.
     const spoken = this.fresh ? this.tts.speak(line) : this.tts.add(line)
     this.fresh = false
@@ -199,7 +237,7 @@ class ClaudeVoice implements Voice {
 
   async finished() {
     if (this.pending) await new Promise<void>((resolve) => this.waiting.push(resolve))
-    await this.backup?.finished()
+    await (this.backup ?? this.meanwhile)?.finished()
   }
 
   cancel() {
@@ -208,6 +246,7 @@ class ClaudeVoice implements Voice {
     if (this.pending) this.tts.stop().catch(() => {})
     this.pending = 0
     this.backup?.cancel()
+    this.meanwhile?.cancel()
     this.settle()
   }
 
@@ -215,21 +254,63 @@ class ClaudeVoice implements Voice {
     for (const resolve of this.waiting.splice(0)) resolve()
   }
 
-  private useBackup() {
-    if (!this.backup) {
-      this.backup = new BrowserVoice(this.tag)
-      this.backup.onStart = () => this.onStart()
-      this.backup.onPulse = () => this.onPulse()
-      void this.backup.available().then((found) => {
+  /** The device's voice, until sound is switched on for Claude's. */
+  private interim() {
+    if (!this.meanwhile) {
+      this.meanwhile = new BrowserVoice(this.tag)
+      this.meanwhile.onStart = () => this.onStart()
+      this.meanwhile.onPulse = () => this.onPulse()
+      void this.meanwhile.available().then((found) => {
         if (!found) this.onSilenced()
       })
     }
+    return this.meanwhile
+  }
+
+  private useBackup() {
+    this.backup ??= this.interim()
     return this.backup
   }
 }
 
-/** A Claude voice only if it speaks this language, so the accent is right. */
-export function createVoice(tag: string): Voice {
-  const { tts, ttsLanguages } = plan
-  return tts && ttsLanguages.includes(tag.split('-')[0]) ? new ClaudeVoice(tts, tag) : new BrowserVoice(tag)
+const languageCode = (tag: string) => tag.split('-')[0]
+
+export interface VoiceChoice {
+  id: string
+  label: string
+  note?: string
+}
+
+const CLAUDE = 'claude:'
+const DEVICE = 'device:'
+
+/** Whether Claude's voices are known to speak this language. */
+export const claudeSpeaks = (tag: string) => Boolean(plan.tts) && plan.ttsLanguages.includes(languageCode(tag))
+
+/** Every voice on offer for a language, best guess first. */
+export function voiceChoices(tag: string): VoiceChoice[] {
+  const language = languageOf(languageCode(tag)).name
+  const sure = claudeSpeaks(tag)
+  const claude = (plan.tts ? plan.ttsVoices : []).map((name) => ({
+    id: CLAUDE + name,
+    label: `Claude, ${name}`,
+    note: sure ? undefined : `May have an accent in ${language}`,
+  }))
+  const device = deviceVoices(tag).map((v) => ({
+    id: DEVICE + v.voiceURI,
+    label: v.name,
+    note: quality(v) >= 3 ? 'High quality' : undefined,
+  }))
+  return sure ? [...claude, ...device] : [...device, ...claude]
+}
+
+/**
+ * The chosen voice, or the best one. Claude's are only picked unasked if they
+ * speak the language, because a learner copies the accent they hear.
+ */
+export function createVoice(tag: string, choice = loadSettings().voices[languageCode(tag)] ?? ''): Voice {
+  if (plan.tts && (choice.startsWith(CLAUDE) || (!choice && claudeSpeaks(tag)))) {
+    return new ClaudeVoice(plan.tts, tag, choice.slice(CLAUDE.length) || undefined)
+  }
+  return new BrowserVoice(tag, choice.startsWith(DEVICE) ? choice.slice(DEVICE.length) : undefined)
 }

@@ -6,6 +6,7 @@ import { ON_PLAN } from '../lib/plan'
 import { loadPhrases, savePhrases, type Settings } from '../lib/store'
 import { createVoice, type Voice } from '../lib/voice'
 import { PhraseList } from '../PhraseList'
+import { SoundSwitch } from '../SoundSwitch'
 
 interface Props {
   settings: Settings
@@ -15,6 +16,7 @@ interface Props {
   problem: string
   onUseKeyboard?: () => void
   onEditKey: () => void
+  onEditVoice: () => void
 }
 
 interface PickProps {
@@ -61,7 +63,7 @@ function Unsaid({ code, keyboard }: { code: string; keyboard: boolean }) {
   )
 }
 
-export function Home({ settings, onChange, onStart, starting, problem, onUseKeyboard, onEditKey }: Props) {
+export function Home({ settings, onChange, onStart, starting, problem, onUseKeyboard, onEditKey, onEditVoice }: Props) {
   const language = languageOf(settings.language)
   const greeting = useRef<Voice | null>(null)
   useEffect(() => () => greeting.current?.cancel(), [])
@@ -73,11 +75,17 @@ export function Home({ settings, onChange, onStart, starting, problem, onUseKeyb
         <>
           <header>
             <span className="wordmark">Vivavoce</span>
+            <div className="row">
+              <SoundSwitch />
+              <button type="button" className="quiet" onClick={onEditVoice}>
+                Voice
+              </button>
             {!ON_PLAN && (
               <button type="button" className="quiet" onClick={onEditKey}>
                 API key
               </button>
             )}
+            </div>
           </header>
           <h1 className="hello">
             <button

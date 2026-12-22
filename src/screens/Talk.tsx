@@ -3,6 +3,8 @@ import { Fields } from '../Fields'
 import type { Conversation, Phase } from '../lib/conversation'
 import { canListen } from '../lib/speech'
 import type { Setup } from '../lib/tutor'
+import { usePlan } from '../lib/usePlan'
+import { SoundSwitch } from '../SoundSwitch'
 import { SpeakField } from '../SpeakField'
 
 interface Props {
@@ -69,6 +71,7 @@ export function Talk({ conversation, setup, showWords, onShowWords, keyboard, on
   // After a failed reply the learner's words are still waiting for an answer.
   const owedReply = problem !== null && phase === 'waiting' && state.turns.at(-1)?.who !== 'partner'
   // Without a voice, reading is the only way to follow.
+  const { sound } = usePlan()
   const wordsOn = showWords || noVoice
 
   const status: Record<Phase, string> = {
@@ -97,6 +100,7 @@ export function Talk({ conversation, setup, showWords, onShowWords, keyboard, on
               <span className="scene">You’re here to {scene.label}</span>
             </p>
             <div className="row">
+              <SoundSwitch />
               {!noVoice && (
                 <button type="button" className="quiet" onClick={() => onShowWords(!showWords)}>
                   {showWords ? 'Hide words' : 'Show words'}
@@ -109,8 +113,9 @@ export function Talk({ conversation, setup, showWords, onShowWords, keyboard, on
           </header>
           {noVoice && (
             <p className="notice">
-              There’s no {language.name} voice here, so {name}’s words are shown instead. You can add one in your
-              device’s speech settings.
+              {sound.drawn && !sound.on
+                ? `Sound is off, so ${name}’s words are shown instead.`
+                : `There’s no ${language.name} voice here, so ${name}’s words are shown instead. You can add one in your device’s speech settings.`}
             </p>
           )}
           {wordsOn && line && (
