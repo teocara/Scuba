@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Language } from './lib/options'
+import { playTone, soundMode } from './lib/audio'
 import { createVoice, voiceChoices, type Voice } from './lib/voice'
 import { usePlan } from './lib/usePlan'
 
@@ -18,6 +19,8 @@ export function VoiceDialog({ language, current, onChoose, onClose }: Props) {
   const voice = useRef<Voice | null>(null)
   const [, setLoaded] = useState(0)
   const [failed, setFailed] = useState(false)
+  const [reports, setReports] = useState<string[]>([])
+  const report = (text: string) => setReports((all) => [...all, text].slice(-4))
 
   useEffect(() => {
     const dialog = ref.current
@@ -39,6 +42,8 @@ export function VoiceDialog({ language, current, onChoose, onClose }: Props) {
     voice.current?.cancel()
     voice.current = createVoice(language.speech, id)
     setFailed(false)
+    setReports([])
+    voice.current.onReport = report
     voice.current.onSilenced = () => setFailed(true)
     voice.current.say(language.sample, 0.95)
   }
@@ -75,6 +80,25 @@ export function VoiceDialog({ language, current, onChoose, onClose }: Props) {
       {failed && (
         <p className="problem" role="alert">
           The browser couldn’t play that voice. Try another one.
+        </p>
+      )}
+      <button
+        type="button"
+        className="quiet"
+        onClick={() => {
+          voice.current?.cancel()
+          setReports([])
+          playTone().then(
+            () => report('Test sound played: two short notes.'),
+            (error: unknown) => report(`Test sound failed: ${String(error)}.`),
+          )
+        }}
+      >
+        Play a test sound
+      </button>
+      {reports.length > 0 && (
+        <p className="fine" role="status">
+          {reports.join(' ')} Sound mode: {soundMode()}.
         </p>
       )}
       <p className="fine">

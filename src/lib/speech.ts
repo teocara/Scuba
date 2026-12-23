@@ -1,5 +1,7 @@
 // Speech recognition, done by the browser. It isn't in TypeScript's DOM types yet.
 
+import { allowMicrophone } from './audio'
+
 interface Recognition {
   lang: string
   continuous: boolean
@@ -85,6 +87,7 @@ function begin(recognition: Recognition, onRefused: () => void) {
     onend?.()
   }
   const start = () => {
+    allowMicrophone()
     open = recognition
     try {
       recognition.start()

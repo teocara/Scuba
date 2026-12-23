@@ -1,4 +1,5 @@
 // Voices for the partner: the device's own, or a Claude voice where one is offered.
+import { preferSpeaker } from './audio'
 import { languageOf } from './options'
 import { loadSettings } from './store'
 import { plan, watchPlan, type Tts, type TtsError } from './plan'
@@ -10,6 +11,8 @@ export interface Voice {
   /** Called when there is sound, so the screen can move with the voice. */
   onPulse: () => void
   onStart: () => void
+  /** Called when a voice begins or ends, with its name. For the sound check. */
+  onReport?: (report: string) => void
   /** Called if speech gets switched off, so the words can be shown instead. */
   onSilenced: (why: Silence) => void
   available(): Promise<boolean>
@@ -43,11 +46,36 @@ export function deviceVoices(tag: string): SpeechSynthesisVoice[] {
     .sort((a, b) => rank(b) - rank(a))
 }
 
+/** Safari drops speech that starts this soon after a cancel, with no error. */
+const SETTLE_MS = 120
+let hushedAt = -SETTLE_MS
+let soon = 0
+
+function hush() {
+  clearTimeout(soon)
+  if (!('speechSynthesis' in window) || !(speechSynthesis.speaking || speechSynthesis.pending)) return
+  speechSynthesis.cancel()
+  hushedAt = performance.now()
+}
+
+/** At once if possible, to stay within the tap that asked for it. */
+function speakSoon(utterance: SpeechSynthesisUtterance) {
+  const wait = hushedAt + SETTLE_MS - performance.now()
+  const speak = () => {
+    preferSpeaker()
+    speechSynthesis.speak(utterance)
+  }
+  clearTimeout(soon)
+  if (wait <= 0) speak()
+  else soon = window.setTimeout(speak, wait)
+}
+
 /** iOS only allows speech after a tap has triggered some. Call from a click. */
 export function unlockSpeech() {
   if (!('speechSynthesis' in window)) return
-  speechSynthesis.cancel()
-  speechSynthesis.speak(new SpeechSynthesisUtterance(''))
+  preferSpeaker()
+  hush()
+  speakSoon(new SpeechSynthesisUtterance(''))
 }
 
 /** How long a voice may take to make a sound before another gets a try. */
@@ -64,6 +92,7 @@ class BrowserVoice implements Voice {
   private uri?: string
   /** Called when a word starts, so the screen can move with the voice. */
   onPulse: () => void = () => {}
+  onReport?: (report: string) => void
   onStart: () => void = () => {}
   onSilenced: (why: Silence) => void = () => {}
 
@@ -98,8 +127,7 @@ class BrowserVoice implements Voice {
     this.queue = []
     this.current = null
     clearTimeout(this.watchdog)
-    // Safari can lose speech that comes right after a needless cancel().
-    if ('speechSynthesis' in window && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel()
+    hush()
     this.settle()
   }
 
@@ -140,13 +168,14 @@ class BrowserVoice implements Voice {
       clearTimeout(this.watchdog)
       this.next()
     }
-    const failed = () => {
+    const failed = (code = 'never started') => {
       if (this.current !== utterance) return
       clearTimeout(this.watchdog)
+      this.onReport?.(`${voice?.name ?? 'The default voice'} didn’t play: ${code}.`)
       if (others.length) {
         this.failures++
         this.current = null
-        speechSynthesis.cancel()
+        hush()
         this.attempt(item, others)
         return
       }
@@ -154,7 +183,7 @@ class BrowserVoice implements Voice {
       this.failures = 0
       this.queue = []
       this.current = null
-      speechSynthesis.cancel()
+      hush()
       this.onSilenced('failed')
       this.settle()
     }
@@ -162,11 +191,12 @@ class BrowserVoice implements Voice {
       if (started || this.current !== utterance) return
       started = true
       clearTimeout(this.watchdog)
+      this.onReport?.(`${voice?.name ?? 'The default voice'} is playing.`)
       // Some browsers drop the end event. Don't leave the learner waiting for it.
       this.watchdog = window.setTimeout(
         () => {
           if (this.current !== utterance) return
-          speechSynthesis.cancel()
+          hush()
           done()
         },
         6000 + (item.text.length * 220) / item.rate,
@@ -181,13 +211,13 @@ class BrowserVoice implements Voice {
       begin()
       this.onPulse()
     }
-    utterance.onend = () => (started ? done() : failed())
-    utterance.onerror = () => (started ? done() : failed())
+    utterance.onend = () => (started ? done() : failed('ended at once'))
+    utterance.onerror = (event) => (started ? done() : failed(event.error))
 
     // Holding the utterance also stops Chrome from collecting it mid-sentence.
     this.current = utterance
-    this.watchdog = window.setTimeout(failed, START_MS)
-    speechSynthesis.speak(utterance)
+    this.watchdog = window.setTimeout(() => failed(), START_MS)
+    speakSoon(utterance)
   }
 }
 
