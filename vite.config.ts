@@ -30,7 +30,6 @@ export default defineConfig(({ mode }) => {
   return {
     // Relative, so the build works at any path (GitHub Pages serves it under /Scuba/).
     base: './',
-    publicDir: artifact ? false : 'public',
     plugins: [react(), artifact && singleFile()],
     build: artifact ? { outDir: 'dist-artifact', assetsInlineLimit: Infinity, modulePreload: false } : {},
   }

@@ -1,7 +1,9 @@
 // Voices for the partner: the device's own, or a Claude voice where one is offered.
-import { preferSpeaker } from './audio'
+import { audioContext, preferSpeaker } from './audio'
+import { BuiltInVoice, builtInName } from './built-in'
 import { languageOf } from './options'
 import { loadSettings } from './store'
+import { isApplePhone } from './speech'
 import { plan, watchPlan, type Tts, type TtsError } from './plan'
 
 /** Why nothing is heard: no voice for the language, sound switched off, or no voice would play. */
@@ -72,8 +74,9 @@ function speakSoon(utterance: SpeechSynthesisUtterance) {
 
 /** iOS only allows speech after a tap has triggered some. Call from a click. */
 export function unlockSpeech() {
-  if (!('speechSynthesis' in window)) return
   preferSpeaker()
+  void audioContext().resume().catch(() => {})
+  if (!('speechSynthesis' in window)) return
   hush()
   speakSoon(new SpeechSynthesisUtterance(''))
 }
@@ -255,8 +258,8 @@ class ClaudeVoice implements Voice {
   private tag: string
   private name?: string
   /** Takes over if the Claude voice fails or runs out. */
-  private backup: BrowserVoice | null = null
-  private meanwhile: BrowserVoice | null = null
+  private backup: Voice | null = null
+  private meanwhile: Voice | null = null
   private silenced = false
   private pending = 0
   private round = 0
@@ -355,7 +358,7 @@ class ClaudeVoice implements Voice {
   /** The device's voice, until sound is switched on for Claude's. */
   private interim() {
     if (!this.meanwhile) {
-      this.meanwhile = new BrowserVoice(this.tag)
+      this.meanwhile = localVoice(this.tag)
       this.meanwhile.onStart = () => this.onStart()
       this.meanwhile.onPulse = () => this.onPulse()
       this.meanwhile.onSilenced = (why) => this.onSilenced(why)
@@ -380,6 +383,7 @@ export interface VoiceChoice {
   note?: string
 }
 
+const BUILT_IN = 'built-in'
 const CLAUDE = 'claude:'
 const DEVICE = 'device:'
 
@@ -395,15 +399,34 @@ export function voiceChoices(tag: string): VoiceChoice[] {
     label: `Claude, ${name}`,
     note: sure ? undefined : `May have an accent in ${language}`,
   }))
-  const device = deviceVoices(tag).map((v) => ({
+  const name = builtInName(languageCode(tag))
+  const own = name ? [{ id: BUILT_IN, label: name, note: 'Built in' }] : []
+  const device = (prefersBuiltIn(tag) ? [] : deviceVoices(tag)).map((v) => ({
     id: DEVICE + v.voiceURI,
     label: v.name,
     note: quality(v) >= 3 ? 'High quality' : undefined,
   }))
-  return sure ? [...claude, ...device] : [...device, ...claude]
+  return sure ? [...claude, ...own, ...device] : [...own, ...device, ...claude]
 }
 
 export const isClaudeVoice = (id = '') => id.startsWith(CLAUDE)
+
+/**
+ * iPhones may keep the browser's own speech silent and report that it played,
+ * so there the built-in voice stands in for all of the device's. Elsewhere it's
+ * for when the device has nothing better than a basic voice.
+ */
+const prefersBuiltIn = (tag: string) => Boolean(builtInName(languageCode(tag))) && isApplePhone
+
+/** A voice that needs nobody's permission. */
+function localVoice(tag: string, choice = ''): Voice {
+  const poor = !deviceVoices(tag).some((v) => quality(v) >= 2)
+  if (builtInName(languageCode(tag)) && (choice === BUILT_IN || isApplePhone || (!choice && poor))) return new BuiltInVoice()
+  return new BrowserVoice(tag, choice.startsWith(DEVICE) ? choice.slice(DEVICE.length) : undefined)
+}
+
+/** Whether the voice in use is the built-in one, which has to be downloaded. */
+export const usesBuiltIn = (tag: string) => createVoice(tag) instanceof BuiltInVoice
 
 /** Safari, Firefox and iPhones keep Claude's voices off until a button is tapped. */
 const PLAYS_UNASKED = /chrom(e|ium)\//i.test(navigator.userAgent)
@@ -417,5 +440,5 @@ export function createVoice(tag: string, choice = loadSettings().voices[language
   if (plan.tts && (choice.startsWith(CLAUDE) || (!choice && PLAYS_UNASKED && claudeSpeaks(tag)))) {
     return new ClaudeVoice(plan.tts, tag, choice.slice(CLAUDE.length) || undefined)
   }
-  return new BrowserVoice(tag, choice.startsWith(DEVICE) ? choice.slice(DEVICE.length) : undefined)
+  return localVoice(tag, choice)
 }

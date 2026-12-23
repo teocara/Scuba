@@ -27,7 +27,7 @@ export const canListen = () => Boolean(recognitionClass())
 /* ---------- Listening ---------- */
 
 const isAndroid = /android/i.test(navigator.userAgent)
-const isApplePhone =
+export const isApplePhone =
   /iphone|ipad|ipod/i.test(navigator.userAgent) || (/mac/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
 
 /** Phone browsers often hear nothing unless a tap opened the microphone. */

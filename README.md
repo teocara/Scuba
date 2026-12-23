@@ -30,6 +30,13 @@ Phones only listen reliably after a tap, so there you tap Talk for each turn.
 Where the browser can't listen (Firefox, the Claude apps, some phones), the app
 takes speech through the phone keyboard's own microphone.
 
+Swedish also has a voice that runs in the page itself, about 34 MB downloaded
+once. iPhones use it because they can keep the browser's own speech silent. For
+the artifact, publish `dist-artifact/voice/` beside `index.html`. It is Piper's
+[lisa](https://huggingface.co/rhasspy/piper-voices/tree/main/sv/sv_SE/lisa/medium)
+voice, with [eSpeak NG](https://github.com/espeak-ng/espeak-ng) (GPL-3.0) and
+[ONNX Runtime](https://onnxruntime.ai) (MIT).
+
 The artifact needs these capabilities declared: `sample`, `speech`, `tts` and
 `ui` (`{"claims": "all"}`).
 
@@ -52,6 +59,7 @@ with sign-in between the app and Anthropic.
 
 ```bash
 npm install
+npm run voice    # once: gets the built-in Swedish voice
 npm run dev      # the microphone works on localhost, or over https
 npm test
 npm run lint
@@ -65,6 +73,7 @@ Pushing to `main` deploys to GitHub Pages.
 | `src/lib/conversation.ts` | Turn-taking between the two speakers |
 | `src/lib/speech.ts` | Speech recognition |
 | `src/lib/voice.ts` | The partner's voice |
+| `src/lib/built-in.ts`, `public/voice/` | The voice that runs in the page |
 | `src/lib/tutor.ts` | Prompts, and what both versions share |
 | `src/lib/plan-tutor.ts`, `plan.ts` | Claude through the viewer's plan |
 | `src/lib/api-tutor.ts` | Claude through the API |

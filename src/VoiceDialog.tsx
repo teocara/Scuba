@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Language } from './lib/options'
 import { playTone, soundMode } from './lib/audio'
+import { useVoiceProgress } from './lib/useVoiceProgress'
 import { createVoice, voiceChoices, type Voice } from './lib/voice'
 import { usePlan } from './lib/usePlan'
 
@@ -15,6 +16,7 @@ interface Props {
 /** Try the voices for a language and keep one. */
 export function VoiceDialog({ language, current, onChoose, onClose }: Props) {
   const { sound } = usePlan()
+  const loading = useVoiceProgress()
   const ref = useRef<HTMLDialogElement>(null)
   const voice = useRef<Voice | null>(null)
   const [, setLoaded] = useState(0)
@@ -96,6 +98,9 @@ export function VoiceDialog({ language, current, onChoose, onClose }: Props) {
       >
         Play a test sound
       </button>
+      {loading !== null && (
+        <p role="status">Getting the voice ready: {Math.round(loading * 100)}%. This happens once.</p>
+      )}
       {reports.length > 0 && (
         <p className="fine" role="status">
           {reports.join(' ')} Sound mode: {soundMode()}.

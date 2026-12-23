@@ -3,6 +3,7 @@ import { Fields } from '../Fields'
 import type { Conversation, Phase } from '../lib/conversation'
 import { canListen } from '../lib/speech'
 import type { Setup } from '../lib/tutor'
+import { useVoiceProgress } from '../lib/useVoiceProgress'
 import { SoundSwitch } from '../SoundSwitch'
 import { SpeakField } from '../SpeakField'
 
@@ -72,11 +73,12 @@ export function Talk({ conversation, setup, showWords, onShowWords, keyboard, on
   // After a failed reply the learner's words are still waiting for an answer.
   const owedReply = problem !== null && phase === 'waiting' && state.turns.at(-1)?.who !== 'partner'
   // Without a voice, reading is the only way to follow.
+  const loading = useVoiceProgress()
   const wordsOn = showWords || silence !== null
 
   const status: Record<Phase, string> = {
     speaking: `${name} is speaking`,
-    thinking: started ? `${name} is thinking` : `${name} is on the way`,
+    thinking: line && loading !== null ? `Getting ${name}’s voice ready: ${Math.round(loading * 100)}%` : started ? `${name} is thinking` : `${name} is on the way`,
     listening: heard
       ? 'Listening. Pause when you’ve finished.'
       : mic === 'voice'

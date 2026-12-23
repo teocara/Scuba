@@ -13,6 +13,11 @@ dist-ssr
 dist-artifact
 *.local
 
+# Made by `npm run voice`
+public/voice/*
+!public/voice/engine.js
+!public/voice/worker.js
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

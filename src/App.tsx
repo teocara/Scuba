@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { KeyDialog } from './KeyDialog'
 import { Conversation, type TurnMode } from './lib/conversation'
 import { nativeName } from './lib/native'
@@ -8,7 +8,8 @@ import { PlanTutor } from './lib/plan-tutor'
 import { canListen, checkMicrophone, NEEDS_TAP } from './lib/speech'
 import { loadKey, loadPhrases, loadSettings, saveKey, saveSettings, type Settings } from './lib/store'
 import { explain, TutorError, type Setup, type Turn, type Tutor } from './lib/tutor'
-import { isClaudeVoice, unlockSpeech } from './lib/voice'
+import { prepareVoice } from './lib/built-in'
+import { isClaudeVoice, unlockSpeech, usesBuiltIn } from './lib/voice'
 import { Home } from './screens/Home'
 import { VoiceDialog } from './VoiceDialog'
 import { ReviewScreen } from './screens/ReviewScreen'
@@ -47,6 +48,17 @@ export default function App() {
     setSettings(next)
     saveSettings(next)
   }
+
+  // Download the built-in voice while the learner is still choosing.
+  const speech = languageOf(settings.language).speech
+  const voiceId = settings.voices[settings.language]
+  useEffect(() => {
+    // Once the device's own voices have had time to load.
+    const timer = setTimeout(() => {
+      if (usesBuiltIn(speech)) prepareVoice().catch(() => {})
+    }, 800)
+    return () => clearTimeout(timer)
+  }, [speech, voiceId])
 
   // Where the browser has no speech recognition, the keyboard's is the only way.
   const keyboard = settings.keyboard || !canListen()
