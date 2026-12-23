@@ -3,7 +3,6 @@ import { Fields } from '../Fields'
 import type { Conversation, Phase } from '../lib/conversation'
 import { canListen } from '../lib/speech'
 import type { Setup } from '../lib/tutor'
-import { usePlan } from '../lib/usePlan'
 import { SoundSwitch } from '../SoundSwitch'
 import { SpeakField } from '../SpeakField'
 
@@ -15,6 +14,8 @@ interface Props {
   keyboard: boolean
   onKeyboard: (keyboard: boolean) => void
   onEditKey: () => void
+  onEditVoice: () => void
+  claudeVoice: boolean
   onEnd: () => void
 }
 
@@ -51,7 +52,7 @@ function useScreenAwake() {
   }, [])
 }
 
-export function Talk({ conversation, setup, showWords, onShowWords, keyboard, onKeyboard, onEditKey, onEnd }: Props) {
+export function Talk({ conversation, setup, showWords, onShowWords, keyboard, onKeyboard, onEditKey, onEditVoice, claudeVoice, onEnd }: Props) {
   const state = useSyncExternalStore(conversation.subscribe, conversation.getSnapshot)
   const energy = useRef(0)
   useScreenAwake()
@@ -64,15 +65,14 @@ export function Talk({ conversation, setup, showWords, onShowWords, keyboard, on
     [conversation],
   )
 
-  const { phase, line, heard, help, problem, unheard, mic, noVoice } = state
+  const { phase, line, heard, help, problem, unheard, mic, silence } = state
   const { language, scene } = setup
   const name = language.partner
   const started = state.turns.length > 0
   // After a failed reply the learner's words are still waiting for an answer.
   const owedReply = problem !== null && phase === 'waiting' && state.turns.at(-1)?.who !== 'partner'
   // Without a voice, reading is the only way to follow.
-  const { sound } = usePlan()
-  const wordsOn = showWords || noVoice
+  const wordsOn = showWords || silence !== null
 
   const status: Record<Phase, string> = {
     speaking: `${name} is speaking`,
@@ -100,8 +100,8 @@ export function Talk({ conversation, setup, showWords, onShowWords, keyboard, on
               <span className="scene">You’re here to {scene.label}</span>
             </p>
             <div className="row">
-              <SoundSwitch />
-              {!noVoice && (
+              {claudeVoice && <SoundSwitch />}
+              {!silence && (
                 <button type="button" className="quiet" onClick={() => onShowWords(!showWords)}>
                   {showWords ? 'Hide words' : 'Show words'}
                 </button>
@@ -111,11 +111,13 @@ export function Talk({ conversation, setup, showWords, onShowWords, keyboard, on
               </button>
             </div>
           </header>
-          {noVoice && (
+          {silence && (
             <p className="notice">
-              {sound.drawn && !sound.on
+              {silence === 'off'
                 ? `Sound is off, so ${name}’s words are shown instead.`
-                : `There’s no ${language.name} voice here, so ${name}’s words are shown instead. You can add one in your device’s speech settings.`}
+                : silence === 'failed'
+                  ? `The browser couldn’t play ${name}’s voice. Tap Repeat slower to try again, or choose another voice.`
+                  : `There’s no ${language.name} voice here, so ${name}’s words are shown instead. You can add one in your device’s speech settings.`}
             </p>
           )}
           {wordsOn && line && (
@@ -203,6 +205,11 @@ export function Talk({ conversation, setup, showWords, onShowWords, keyboard, on
             </button>
           </div>
           <p className="status">{owedReply ? '' : status[phase]}</p>
+          {(phase === 'waiting' || phase === 'speaking') && !owedReply && started && (
+            <button type="button" className="link" onClick={onEditVoice}>
+              Can’t hear {name}?
+            </button>
+          )}
           {canListen() && (keyboard || unheard || conversation.mode !== 'auto') && (
             <button type="button" className={unheard ? 'primary' : 'link'} onClick={() => onKeyboard(!keyboard)}>
               {keyboard ? 'Use the Talk button' : 'Use keyboard microphone'}

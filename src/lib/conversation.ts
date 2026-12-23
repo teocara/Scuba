@@ -1,7 +1,7 @@
 import { listen, type ListenError, type Listening, type MicState } from './speech'
 import { takeSentences } from './text'
 import { explain, OPENING, type Help, type Message, type Problem, type Setup, type Turn, type Tutor } from './tutor'
-import { createVoice, type Voice } from './voice'
+import { createVoice, type Silence, type Voice } from './voice'
 
 export type Phase = 'thinking' | 'speaking' | 'listening' | 'waiting' | 'ended'
 
@@ -19,7 +19,8 @@ export interface Snapshot {
   problem: Problem | null
   /** The microphone let the learner down, so offer another way to speak. */
   unheard: boolean
-  noVoice: boolean
+  /** Set when the partner can't be heard. */
+  silence: Silence | null
 }
 
 const LISTEN_PROBLEMS: Record<ListenError, string> = {
@@ -52,7 +53,7 @@ export class Conversation {
     mic: null,
     problem: null,
     unheard: false,
-    noVoice: false,
+    silence: null,
   }
   private subscribers = new Set<() => void>()
   private history: Message[] = [OPENING]
@@ -73,7 +74,7 @@ export class Conversation {
     this.tutor = tutor
     this.setup = setup
     this.speaker = createVoice(setup.language.speech)
-    this.speaker.onPulse = () => this.onPulse()
+    this.connectVoice()
   }
 
   subscribe = (callback: () => void) => {
@@ -112,9 +113,30 @@ export class Conversation {
     this.set({ line, turns: [...this.snapshot.turns, { who: 'partner', text: line }] })
   }
 
+  private connectVoice() {
+    const { speaker } = this
+    speaker.onPulse = () => this.onPulse()
+    speaker.onSilenced = (silence) => {
+      if (speaker === this.speaker) this.set({ silence })
+    }
+    speaker.onStart = () => {
+      // A voice is playing, so any earlier silence is over.
+      if (speaker === this.speaker && this.snapshot.silence) this.set({ silence: null })
+    }
+    void speaker.available().then((found) => {
+      if (!found) speaker.onSilenced('none')
+    })
+  }
+
+  /** Switches to the voice now chosen in the settings. */
+  changeVoice() {
+    this.takeFloor()
+    this.speaker = createVoice(this.setup.language.speech)
+    this.set({ silence: null, phase: 'waiting' })
+    this.connectVoice()
+  }
+
   start() {
-    void this.speaker.available().then((found) => this.set({ noVoice: !found }))
-    this.speaker.onSilenced = () => this.set({ noVoice: true })
     void this.partnerTurn()
   }
 
@@ -260,7 +282,7 @@ export class Conversation {
     this.set({ phase: 'thinking', line: '', help: null, problem: null })
     this.speaker.onStart = () => {
       // A voice is playing, so any earlier silence is over.
-      if (this.snapshot.noVoice) this.set({ noVoice: false })
+      if (this.snapshot.silence) this.set({ silence: null })
       if (step === this.step && this.snapshot.phase === 'thinking') this.set({ phase: 'speaking' })
     }
 

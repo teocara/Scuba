@@ -17,6 +17,7 @@ export function VoiceDialog({ language, current, onChoose, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
   const voice = useRef<Voice | null>(null)
   const [, setLoaded] = useState(0)
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     const dialog = ref.current
@@ -37,6 +38,8 @@ export function VoiceDialog({ language, current, onChoose, onClose }: Props) {
     onChoose(id)
     voice.current?.cancel()
     voice.current = createVoice(language.speech, id)
+    setFailed(false)
+    voice.current.onSilenced = () => setFailed(true)
     voice.current.say(language.sample, 0.95)
   }
 
@@ -69,6 +72,14 @@ export function VoiceDialog({ language, current, onChoose, onClose }: Props) {
           </label>
         ))}
       </fieldset>
+      {failed && (
+        <p className="problem" role="alert">
+          The browser couldn’t play that voice. Try another one.
+        </p>
+      )}
+      <p className="fine">
+        No sound at all? Turn the volume up while a voice should be playing. On an iPhone, also turn off silent mode.
+      </p>
       <p className="fine">
         The most natural free voices are in Microsoft Edge on a computer. Look for “Natural” in the name.
       </p>

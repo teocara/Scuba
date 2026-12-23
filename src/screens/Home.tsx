@@ -4,7 +4,7 @@ import { nativeOptions } from '../lib/native'
 import { LANGUAGES, languageOf, LEVELS, SCENES, type LevelId } from '../lib/options'
 import { ON_PLAN } from '../lib/plan'
 import { loadPhrases, savePhrases, type Settings } from '../lib/store'
-import { createVoice, type Voice } from '../lib/voice'
+import { createVoice, isClaudeVoice, type Voice } from '../lib/voice'
 import { PhraseList } from '../PhraseList'
 import { SoundSwitch } from '../SoundSwitch'
 
@@ -76,7 +76,7 @@ export function Home({ settings, onChange, onStart, starting, problem, onUseKeyb
           <header>
             <span className="wordmark">Vivavoce</span>
             <div className="row">
-              <SoundSwitch />
+              {isClaudeVoice(settings.voices[settings.language]) && <SoundSwitch />}
               <button type="button" className="quiet" onClick={onEditVoice}>
                 Voice
               </button>

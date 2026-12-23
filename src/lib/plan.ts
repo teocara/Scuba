@@ -23,6 +23,7 @@ export interface Sample {
 
 export interface TtsError {
   code: string
+  reason?: string
 }
 
 interface TtsLine {

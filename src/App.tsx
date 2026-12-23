@@ -8,7 +8,7 @@ import { PlanTutor } from './lib/plan-tutor'
 import { canListen, checkMicrophone, NEEDS_TAP } from './lib/speech'
 import { loadKey, loadPhrases, loadSettings, saveKey, saveSettings, type Settings } from './lib/store'
 import { explain, TutorError, type Setup, type Turn, type Tutor } from './lib/tutor'
-import { unlockSpeech } from './lib/voice'
+import { isClaudeVoice, unlockSpeech } from './lib/voice'
 import { Home } from './screens/Home'
 import { VoiceDialog } from './VoiceDialog'
 import { ReviewScreen } from './screens/ReviewScreen'
@@ -107,6 +107,11 @@ export default function App() {
           conversation={screen.conversation}
           setup={screen.setup}
           showWords={settings.showWords ?? settings.level === 'beginner'}
+          claudeVoice={isClaudeVoice(settings.voices[settings.language])}
+          onEditVoice={() => {
+            screen.conversation.hush()
+            setVoiceDialog(true)
+          }}
           keyboard={keyboard}
           onKeyboard={(next) => {
             change({ keyboard: next })
@@ -143,7 +148,10 @@ export default function App() {
           language={languageOf(settings.language)}
           current={settings.voices[settings.language] ?? ''}
           onChoose={(id) => change({ voices: { ...settings.voices, [settings.language]: id } })}
-          onClose={() => setVoiceDialog(false)}
+          onClose={() => {
+            setVoiceDialog(false)
+            if (screen.name === 'talk') screen.conversation.changeVoice()
+          }}
         />
       )}
       {keyDialog !== 'closed' && (

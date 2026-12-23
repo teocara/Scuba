@@ -3,12 +3,15 @@ import { languageOf } from './options'
 import { loadSettings } from './store'
 import { plan, watchPlan, type Tts, type TtsError } from './plan'
 
+/** Why nothing is heard: no voice for the language, sound switched off, or no voice would play. */
+export type Silence = 'none' | 'off' | 'failed'
+
 export interface Voice {
   /** Called when there is sound, so the screen can move with the voice. */
   onPulse: () => void
   onStart: () => void
   /** Called if speech gets switched off, so the words can be shown instead. */
-  onSilenced: () => void
+  onSilenced: (why: Silence) => void
   available(): Promise<boolean>
   /** Queues text to be spoken after anything already queued. */
   say(text: string, rate: number): void
@@ -47,7 +50,12 @@ export function unlockSpeech() {
   speechSynthesis.speak(new SpeechSynthesisUtterance(''))
 }
 
+/** How long a voice may take to make a sound before another gets a try. */
+const START_MS = 3000
+
 class BrowserVoice implements Voice {
+  /** Voices that turned out not to play. */
+  private failures = 0
   private queue: { text: string; rate: number }[] = []
   private current: SpeechSynthesisUtterance | null = null
   private waiting: (() => void)[] = []
@@ -57,16 +65,11 @@ class BrowserVoice implements Voice {
   /** Called when a word starts, so the screen can move with the voice. */
   onPulse: () => void = () => {}
   onStart: () => void = () => {}
-  onSilenced: () => void = () => {}
+  onSilenced: (why: Silence) => void = () => {}
 
   constructor(tag: string, uri?: string) {
     this.tag = tag
     this.uri = uri
-  }
-
-  private voice() {
-    const voices = deviceVoices(this.tag)
-    return voices.find((v) => v.voiceURI === this.uri) ?? voices[0]
   }
 
   /** Voices load late in some browsers, so wait briefly before giving up. */
@@ -76,7 +79,7 @@ class BrowserVoice implements Voice {
       if (speechSynthesis.getVoices().length) break
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
-    return Boolean(this.voice())
+    return deviceVoices(this.tag).length > 0
   }
 
   say(text: string, rate: number) {
@@ -95,7 +98,8 @@ class BrowserVoice implements Voice {
     this.queue = []
     this.current = null
     clearTimeout(this.watchdog)
-    if ('speechSynthesis' in window) speechSynthesis.cancel()
+    // Safari can lose speech that comes right after a needless cancel().
+    if ('speechSynthesis' in window && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel()
     this.settle()
   }
 
@@ -103,41 +107,86 @@ class BrowserVoice implements Voice {
     for (const resolve of this.waiting.splice(0)) resolve()
   }
 
+  /** Voices to try, in order. The last leaves the choice to the browser. */
+  private candidates(): (SpeechSynthesisVoice | undefined)[] {
+    const voices = deviceVoices(this.tag)
+    const chosen = voices.find((v) => v.voiceURI === this.uri)
+    return [...new Set([chosen, ...voices].filter(Boolean).slice(0, 3)), undefined]
+  }
+
   private next() {
     const item = this.queue.shift()
-    if (!item) {
-      this.current = null
-      this.settle()
+    if (item) {
+      this.attempt(item, this.candidates().slice(this.failures))
       return
     }
+    this.current = null
+    this.settle()
+  }
+
+  /**
+   * Speaks with the first voice. Browsers list voices that can't play, and
+   * report it with an error or not at all, so move on if no sound starts.
+   */
+  private attempt(item: { text: string; rate: number }, [voice, ...others]: (SpeechSynthesisVoice | undefined)[]) {
     const utterance = new SpeechSynthesisUtterance(item.text)
-    utterance.lang = this.tag
+    utterance.lang = voice ? voice.lang.replace('_', '-') : this.tag
     utterance.rate = item.rate
-    const voice = this.voice()
     if (voice) utterance.voice = voice
+    let started = false
 
     const done = () => {
       if (this.current !== utterance) return
       clearTimeout(this.watchdog)
       this.next()
     }
-    utterance.onstart = () => {
+    const failed = () => {
       if (this.current !== utterance) return
+      clearTimeout(this.watchdog)
+      if (others.length) {
+        this.failures++
+        this.current = null
+        speechSynthesis.cancel()
+        this.attempt(item, others)
+        return
+      }
+      // Try every voice again next time: a tap may be all that was missing.
+      this.failures = 0
+      this.queue = []
+      this.current = null
+      speechSynthesis.cancel()
+      this.onSilenced('failed')
+      this.settle()
+    }
+    const begin = () => {
+      if (started || this.current !== utterance) return
+      started = true
+      clearTimeout(this.watchdog)
+      // Some browsers drop the end event. Don't leave the learner waiting for it.
+      this.watchdog = window.setTimeout(
+        () => {
+          if (this.current !== utterance) return
+          speechSynthesis.cancel()
+          done()
+        },
+        6000 + (item.text.length * 220) / item.rate,
+      )
       this.onStart()
+    }
+    utterance.onstart = () => {
+      begin()
       this.onPulse()
     }
-    utterance.onboundary = () => this.onPulse()
-    utterance.onend = done
-    utterance.onerror = done
+    utterance.onboundary = () => {
+      begin()
+      this.onPulse()
+    }
+    utterance.onend = () => (started ? done() : failed())
+    utterance.onerror = () => (started ? done() : failed())
 
     // Holding the utterance also stops Chrome from collecting it mid-sentence.
     this.current = utterance
-    // Some browsers drop the end event. Don't leave the learner waiting for it.
-    this.watchdog = window.setTimeout(() => {
-      if (this.current !== utterance) return
-      speechSynthesis.cancel()
-      done()
-    }, 6000 + (item.text.length * 220) / item.rate)
+    this.watchdog = window.setTimeout(failed, START_MS)
     speechSynthesis.speak(utterance)
   }
 }
@@ -160,8 +209,7 @@ function watch(tts: Tts) {
   watched = true
   let last = 0
   tts.onLine(() => {
-    playing?.onStart()
-    playing?.onPulse()
+    playing?.heard()
   })
   tts.onPosition(() => {
     if (Date.now() - last < 300) return
@@ -169,6 +217,8 @@ function watch(tts: Tts) {
     playing?.onPulse()
   })
 }
+
+const CLAUDE_START_MS = 6000
 
 class ClaudeVoice implements Voice {
   private tts: Tts
@@ -181,10 +231,11 @@ class ClaudeVoice implements Voice {
   private pending = 0
   private round = 0
   private fresh = true
+  private startTimer = 0
   private waiting: (() => void)[] = []
   onPulse: () => void = () => {}
   onStart: () => void = () => {}
-  onSilenced: () => void = () => {}
+  onSilenced: (why: Silence) => void = () => {}
 
   constructor(tts: Tts, tag: string, name?: string) {
     this.tts = tts
@@ -206,7 +257,7 @@ class ClaudeVoice implements Voice {
     if (!plan.sound.on) {
       // Off since the page loaded: let the device speak meanwhile. Switched
       // off by the learner: stay quiet and show the words.
-      if (soundWasOn) this.onSilenced()
+      if (soundWasOn) this.onSilenced('off')
       else this.interim().say(text, rate)
       return
     }
@@ -215,15 +266,24 @@ class ClaudeVoice implements Voice {
     const line = [{ text, rate, language: this.tag, ...(this.name ? { voice: this.name } : {}) }]
     // The first line replaces anything still playing. The rest join it.
     const spoken = this.fresh ? this.tts.speak(line) : this.tts.add(line)
+    if (this.fresh) {
+      // Where claude.ai is waiting for its sound button to be tapped, or the
+      // voice is stuck, stop. That rejects the lines, and the device says them.
+      this.startTimer = window.setTimeout(() => this.tts.stop().catch(() => {}), CLAUDE_START_MS)
+    }
     this.fresh = false
     this.pending++
     spoken
       .catch((error: TtsError) => {
-        if (round !== this.round || error.code === 'stopped') return
+        if (round !== this.round) return
+        clearTimeout(this.startTimer)
+        // They pressed stop, so this turn is over. Anything else that stops a
+        // voice is not their doing, and they still need to hear the line.
+        if (error.code === 'stopped' && error.reason === 'viewer_stopped') return
         if (error.code === 'not_granted') {
           // They turned reading aloud off. Respect that in every voice.
           this.silenced = true
-          this.onSilenced()
+          this.onSilenced('off')
           return
         }
         this.useBackup().say(text, rate)
@@ -240,8 +300,16 @@ class ClaudeVoice implements Voice {
     await (this.backup ?? this.meanwhile)?.finished()
   }
 
+  /** Sound has begun. */
+  heard() {
+    clearTimeout(this.startTimer)
+    this.onStart()
+    this.onPulse()
+  }
+
   cancel() {
     this.round++
+    clearTimeout(this.startTimer)
     this.fresh = true
     if (this.pending) this.tts.stop().catch(() => {})
     this.pending = 0
@@ -260,8 +328,9 @@ class ClaudeVoice implements Voice {
       this.meanwhile = new BrowserVoice(this.tag)
       this.meanwhile.onStart = () => this.onStart()
       this.meanwhile.onPulse = () => this.onPulse()
+      this.meanwhile.onSilenced = (why) => this.onSilenced(why)
       void this.meanwhile.available().then((found) => {
-        if (!found) this.onSilenced()
+        if (!found) this.onSilenced('none')
       })
     }
     return this.meanwhile
@@ -304,12 +373,18 @@ export function voiceChoices(tag: string): VoiceChoice[] {
   return sure ? [...claude, ...device] : [...device, ...claude]
 }
 
+export const isClaudeVoice = (id = '') => id.startsWith(CLAUDE)
+
+/** Safari, Firefox and iPhones keep Claude's voices off until a button is tapped. */
+const PLAYS_UNASKED = /chrom(e|ium)\//i.test(navigator.userAgent)
+
 /**
  * The chosen voice, or the best one. Claude's are only picked unasked if they
- * speak the language, because a learner copies the accent they hear.
+ * speak the language, because a learner copies the accent they hear, and if
+ * they play without an extra tap.
  */
 export function createVoice(tag: string, choice = loadSettings().voices[languageCode(tag)] ?? ''): Voice {
-  if (plan.tts && (choice.startsWith(CLAUDE) || (!choice && claudeSpeaks(tag)))) {
+  if (plan.tts && (choice.startsWith(CLAUDE) || (!choice && PLAYS_UNASKED && claudeSpeaks(tag)))) {
     return new ClaudeVoice(plan.tts, tag, choice.slice(CLAUDE.length) || undefined)
   }
   return new BrowserVoice(tag, choice.startsWith(DEVICE) ? choice.slice(DEVICE.length) : undefined)
