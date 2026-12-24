@@ -73,10 +73,12 @@ function speakSoon(utterance: SpeechSynthesisUtterance) {
 }
 
 /** iOS only allows speech after a tap has triggered some. Call from a click. */
-export function unlockSpeech() {
+export function unlockSpeech(tag: string) {
   preferSpeaker()
   void audioContext().resume().catch(() => {})
-  if (!('speechSynthesis' in window)) return
+  // On iPhones even this can leave the microphone deaf, and it isn't needed
+  // where the page has its own voice.
+  if (!('speechSynthesis' in window) || prefersBuiltIn(tag)) return
   hush()
   speakSoon(new SpeechSynthesisUtterance(''))
 }

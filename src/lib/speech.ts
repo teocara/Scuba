@@ -45,7 +45,7 @@ export interface ListenOptions {
   onState?: (state: MicState) => void
   onHeard: (text: string) => void
   /** `text` is empty if nothing was said. `spokenMs` is time spent talking. */
-  onDone: (text: string, spokenMs: number) => void
+  onDone: (text: string, spokenMs: number, trace: string) => void
   /** `code` is the browser's own name for what went wrong. */
   onError: (error: ListenError, code: string) => void
 }
@@ -66,6 +66,47 @@ const ERRORS: Record<string, ListenError> = {
 }
 
 const NOTHING_SAID_MS = 15_000
+/** A microphone that hasn't come on by now won't. */
+const NEVER_ON_MS = 5000
+
+interface Way {
+  sound: 'both' | 'alone'
+  continuous: boolean
+}
+
+/**
+ * Ways to listen on an iPhone, where some versions go deaf without an error.
+ * A turn that hears nothing moves on to the next, and one that works is kept.
+ */
+const APPLE_WAYS: Way[] = [
+  { sound: 'both', continuous: true },
+  { sound: 'alone', continuous: false },
+  { sound: 'both', continuous: false },
+  { sound: 'alone', continuous: true },
+]
+const WAY_KEY = 'vivavoce.listening'
+const HEARD_KEY = 'vivavoce.microphone'
+
+const recall = (key: string) => {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+const remember = (key: string, value: string) => {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    // It's only a head start for next time.
+  }
+}
+
+let wayIndex = Number(recall(WAY_KEY)) || 0
+// Android repeats earlier results in continuous mode, so there we use short
+// sessions and stitch them together.
+const currentWay = (): Way =>
+  isApplePhone ? APPLE_WAYS[wayIndex % APPLE_WAYS.length] : { sound: 'alone', continuous: !isAndroid }
 
 /**
  * The session the browser still has open, if any. Only one can run at a time,
@@ -75,7 +116,7 @@ let open: Recognition | null = null
 let whenClosed: (() => void) | null = null
 
 /** Starts a session: at once if possible, to stay within the tap that asked for it. */
-function begin(recognition: Recognition, onRefused: () => void) {
+function begin(recognition: Recognition, onRefused: () => void, way: Way) {
   const { onend } = recognition
   recognition.onend = () => {
     if (open === recognition) {
@@ -87,7 +128,7 @@ function begin(recognition: Recognition, onRefused: () => void) {
     onend?.()
   }
   const start = () => {
-    allowMicrophone()
+    allowMicrophone(way.sound)
     open = recognition
     try {
       recognition.start()
@@ -125,12 +166,26 @@ export function listen({ tag, pauseMs, onState, onHeard, onDone, onError }: List
   let failure = ''
   let timer = window.setTimeout(() => deliver(), NOTHING_SAID_MS)
   let recognition: Recognition | null = null
+  const way = currentWay()
+  // What the browser reported and when, to tell apart the ways this fails.
+  const began = Date.now()
+  const seen: string[] = []
+  const note = (event: string) => {
+    if (seen.length < 8) seen.push(`${event} ${((Date.now() - began) / 1000).toFixed(1)}s`)
+  }
+  const trace = () => `way ${(wayIndex % APPLE_WAYS.length) + 1}: ${seen.join(', ') || 'no response'}`
+  const cameOn = () => {
+    clearTimeout(neverOn)
+    remember(HEARD_KEY, '1')
+  }
+  const neverOn = isApplePhone ? window.setTimeout(() => deliver(), NEVER_ON_MS) : 0
 
   const text = () => [committed, session].filter(Boolean).join(glue).trim()
 
   const close = () => {
     closed = true
     clearTimeout(timer)
+    clearTimeout(neverOn)
     if (recognition && whenClosed && open !== recognition) whenClosed = null
     recognition?.abort()
   }
@@ -142,14 +197,20 @@ export function listen({ tag, pauseMs, onState, onHeard, onDone, onError }: List
   const deliver = () => {
     if (closed) return
     close()
-    onDone(text(), firstHeard ? lastHeard - firstHeard + 400 : 0)
+    const details = trace()
+    if (isApplePhone) {
+      if (text()) remember(WAY_KEY, String(wayIndex % APPLE_WAYS.length))
+      else wayIndex++
+    }
+    onDone(text(), firstHeard ? lastHeard - firstHeard + 400 : 0, details)
   }
   const finish = () => {
     if (closed || finishing) return
     finishing = true
     clearTimeout(timer)
     // stop() lets the recognizer settle its last words, then fires onend.
-    timer = window.setTimeout(deliver, 1200)
+    // iPhones may send the first words only now.
+    timer = window.setTimeout(deliver, isApplePhone && !text() ? 3500 : 1200)
     recognition?.stop()
   }
 
@@ -162,18 +223,23 @@ export function listen({ tag, pauseMs, onState, onHeard, onDone, onError }: List
     recognition = r
     failure = ''
     r.lang = tag
-    // Android repeats earlier results in continuous mode, so there we use short
-    // sessions and stitch them together.
-    r.continuous = !isAndroid
+    r.continuous = way.continuous
+    r.onstart = () => note('start')
     r.interimResults = true
     r.onaudiostart = () => {
+      note('audio')
+      cameOn()
       if (!closed && !text()) onState?.('on')
     }
     r.onspeechstart = () => {
+      note('voice')
+      cameOn()
       if (!closed) onState?.('voice')
     }
     r.onresult = (event) => {
       if (closed) return
+      note('words')
+      cameOn()
       session = Array.from(event.results, (result) => result[0].transcript.trim())
         .filter(Boolean)
         .join(glue)
@@ -188,6 +254,7 @@ export function listen({ tag, pauseMs, onState, onHeard, onDone, onError }: List
     }
     r.onerror = (event) => {
       if (closed) return
+      note(event.error)
       failure = event.error
       const error = ERRORS[event.error]
       if (error && !text()) fail(error, event.error)
@@ -205,7 +272,7 @@ export function listen({ tag, pauseMs, onState, onHeard, onDone, onError }: List
       } else if (failure && failure !== 'no-speech') fail('failed', failure)
       else deliver()
     }
-    begin(r, () => fail('blocked', 'refused to start'))
+    begin(r, () => fail('blocked', 'refused to start'), way)
   }
   onState?.('opening')
   openSession()
@@ -218,15 +285,21 @@ export function listen({ tag, pauseMs, onState, onHeard, onDone, onError }: List
  * before the conversation and not in the middle of it. Call from a click.
  */
 export function checkMicrophone(tag: string): Promise<ListenError | null> {
+  // On iPhones only the first session after loading the page may hear anything,
+  // so don't spend it once the microphone is known to be allowed.
+  if (isApplePhone && recall(HEARD_KEY)) return Promise.resolve(null)
   return new Promise((resolve) => {
     const recognition = new (recognitionClass()!)()
     let result: ListenError | null = null
     recognition.lang = tag
-    recognition.onstart = () => recognition.abort()
+    recognition.onstart = () => {
+      remember(HEARD_KEY, '1')
+      recognition.abort()
+    }
     recognition.onerror = (event) => {
       result = ERRORS[event.error] ?? null
     }
     recognition.onend = () => resolve(result)
-    begin(recognition, () => resolve('blocked'))
+    begin(recognition, () => resolve('blocked'), currentWay())
   })
 }

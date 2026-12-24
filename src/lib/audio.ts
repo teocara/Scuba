@@ -18,8 +18,14 @@ function setType(type: string) {
 /** Sound like a video's, which silent mode doesn't mute. Blocks the microphone. */
 export const preferSpeaker = () => setType('playback')
 
-/** Lets the browser open the microphone again. */
-export const allowMicrophone = () => setType('auto')
+/**
+ * Lets the browser open the microphone again. Reports differ on what iPhones
+ * need: a session for both directions, or silence from the page meanwhile.
+ */
+export function allowMicrophone(way: 'both' | 'alone') {
+  setType(way === 'both' ? 'play-and-record' : 'auto')
+  if (way === 'alone') void context?.suspend().catch(() => {})
+}
 
 /** What the browser reports, for finding out why nothing is heard. */
 export const soundMode = () => session?.type ?? 'standard'

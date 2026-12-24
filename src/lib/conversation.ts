@@ -1,4 +1,4 @@
-import { listen, type ListenError, type Listening, type MicState } from './speech'
+import { listen, NEEDS_TAP, type ListenError, type Listening, type MicState } from './speech'
 import { takeSentences } from './text'
 import { explain, OPENING, type Help, type Message, type Problem, type Setup, type Turn, type Tutor } from './tutor'
 import { createVoice, type Silence, type Voice } from './voice'
@@ -242,7 +242,7 @@ export class Conversation {
         this.onPulse()
         this.set({ heard })
       },
-      onDone: (text, spokenMs) => {
+      onDone: (text, spokenMs, trace) => {
         if (step !== this.step) return
         if (!text) {
           const { mic } = this.snapshot
@@ -251,12 +251,13 @@ export class Conversation {
             mic: null,
             unheard: true,
             problem: {
-              text:
+              text: `${
                 mic === 'voice'
-                  ? 'The microphone picked up a voice, but the browser couldn’t make out any words. Tap Talk to try again.'
+                  ? 'The microphone picked up a voice, but the browser couldn’t make out any words.'
                   : mic === 'on'
-                    ? 'The microphone was on, but no voice came through. Tap Talk to try again.'
-                    : 'The microphone never came on. Tap Talk to try again.',
+                    ? 'The microphone was on, but no voice came through.'
+                    : 'The microphone never came on.'
+              } Tap Talk to try again${NEEDS_TAP ? '. Each try listens in a slightly different way' : ''}. (Details: ${trace})`,
             },
           })
           return

@@ -69,7 +69,7 @@ export default function App() {
       setKeyDialog('before-start')
       return
     }
-    unlockSpeech()
+    unlockSpeech(speech)
     const setup: Setup = {
       language: languageOf(settings.language),
       native: nativeName(settings.native),
