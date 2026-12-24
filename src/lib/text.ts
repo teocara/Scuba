@@ -54,3 +54,25 @@ export function compareSpeech(target: string, heard: string, locale: string): { 
   }
   return { words, score: a.length ? table[0][0] / a.length : 0 }
 }
+
+export interface Passage {
+  text: string
+  /** In the learner's own language, not the one being learned. */
+  native: boolean
+}
+
+/** The partner puts [[explanations]] in the learner's language in double brackets. */
+export function passages(text: string): Passage[] {
+  const parts = text.split(/(\[\[[\s\S]*?(?:\]\]|$))/)
+  return parts
+    .map((part) => ({ text: part.replace(/\[\[?|\]\]?/g, '').trim(), native: part.startsWith('[[') }))
+    .filter((part) => /[\p{L}\p{N}]/u.test(part.text))
+}
+
+export const plain = (text: string) =>
+  passages(text)
+    .map((part) => part.text)
+    .join(' ')
+
+/** False while an explanation is still arriving. */
+export const isWhole = (text: string) => text.split('[[').length === text.split(']]').length

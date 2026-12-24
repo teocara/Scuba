@@ -65,6 +65,7 @@ export function PhraseList({ phrases, language, keyboard, onSaid }: Props) {
     setActive(phrase.id)
     if (byKeyboard) return
     listening.current = listen({
+      tapped: true,
       tag: language.speech,
       pauseMs: 1500,
       onHeard: () => {},

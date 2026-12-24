@@ -40,6 +40,8 @@ export type MicState = 'opening' | 'on' | 'voice'
 
 export interface ListenOptions {
   tag: string
+  /** Opened by a tap, not by itself. */
+  tapped: boolean
   /** Silence after speech that ends the turn. */
   pauseMs: number
   onState?: (state: MicState) => void
@@ -102,6 +104,7 @@ const remember = (key: string, value: string) => {
   }
 }
 
+let misses = 0
 let wayIndex = Number(recall(WAY_KEY)) || 0
 // Android repeats earlier results in continuous mode, so there we use short
 // sessions and stitch them together.
@@ -153,7 +156,7 @@ function begin(recognition: Recognition, onRefused: () => void, way: Way) {
   }, 1000)
 }
 
-export function listen({ tag, pauseMs, onState, onHeard, onDone, onError }: ListenOptions): Listening {
+export function listen({ tag, tapped, pauseMs, onState, onHeard, onDone, onError }: ListenOptions): Listening {
   const Recognizer = recognitionClass()
   const glue = /^(ja|zh)/.test(tag) ? '' : ' '
 
@@ -178,7 +181,7 @@ export function listen({ tag, pauseMs, onState, onHeard, onDone, onError }: List
     clearTimeout(neverOn)
     remember(HEARD_KEY, '1')
   }
-  const neverOn = isApplePhone ? window.setTimeout(() => deliver(), NEVER_ON_MS) : 0
+  const neverOn = isApplePhone ? window.setTimeout(() => deliver(), tapped ? NEVER_ON_MS : 3000) : 0
 
   const text = () => [committed, session].filter(Boolean).join(glue).trim()
 
@@ -199,8 +202,14 @@ export function listen({ tag, pauseMs, onState, onHeard, onDone, onError }: List
     close()
     const details = trace()
     if (isApplePhone) {
-      if (text()) remember(WAY_KEY, String(wayIndex % APPLE_WAYS.length))
-      else wayIndex++
+      if (text()) {
+        misses = 0
+        remember(WAY_KEY, String(wayIndex % APPLE_WAYS.length))
+      } else if (tapped && (recall(WAY_KEY) === null || ++misses > 1)) {
+        // Silence says little about a way that has worked, so give it a second chance.
+        misses = 0
+        wayIndex++
+      }
     }
     onDone(text(), firstHeard ? lastHeard - firstHeard + 400 : 0, details)
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compareSpeech, takeSentences } from './text'
+import { compareSpeech, takeSentences, isWhole, passages, plain } from './text'
 
 describe('takeSentences', () => {
   it('holds back the last segment until more text arrives', () => {
@@ -35,5 +35,27 @@ describe('compareSpeech', () => {
     const { words, score } = compareSpeech('Ciao, come va?', '', 'it')
     expect(words.map((w) => w.text).join('')).toBe('Ciao, come va?')
     expect(score).toBe(0)
+  })
+})
+
+describe('explanations', () => {
+  const line = 'Bra! [[“The bill” is]] notan. [[You could say:]] Kan jag få notan?'
+  it('separates the languages', () => {
+    expect(passages(line)).toEqual([
+      { text: 'Bra!', native: false },
+      { text: '“The bill” is', native: true },
+      { text: 'notan.', native: false },
+      { text: 'You could say:', native: true },
+      { text: 'Kan jag få notan?', native: false },
+    ])
+    expect(plain(line)).toBe('Bra! “The bill” is notan. You could say: Kan jag få notan?')
+  })
+  it('copes with an unfinished one', () => {
+    expect(isWhole('Bra! [[It means')).toBe(false)
+    expect(isWhole(line)).toBe(true)
+    expect(passages('Bra! [[It means').at(-1)).toEqual({ text: 'It means', native: true })
+  })
+  it('drops stray punctuation', () => {
+    expect(passages('[[It means yes]].')).toEqual([{ text: 'It means yes', native: true }])
   })
 })

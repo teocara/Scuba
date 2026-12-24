@@ -22,7 +22,7 @@ interface Props {
 interface PickProps {
   label: string
   value: string
-  options: { value: string; label: string }[]
+  options: { value: string; label: string; group?: string }[]
   onChange: (value: string) => void
 }
 
@@ -32,11 +32,22 @@ function Pick({ label, value, options, onChange }: PickProps) {
     <span className="pick">
       <span aria-hidden="true">{options.find((o) => o.value === value)?.label}</span>
       <select aria-label={label} value={value} onChange={(event) => onChange(event.target.value)}>
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
+        {[...new Set(options.map((o) => o.group))].map((group) => {
+          const items = options
+            .filter((o) => o.group === group)
+            .map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))
+          return group ? (
+            <optgroup key={group} label={group}>
+              {items}
+            </optgroup>
+          ) : (
+            items
+          )
+        })}
       </select>
     </span>
   )
@@ -120,7 +131,7 @@ export function Home({ settings, onChange, onStart, starting, problem, onUseKeyb
             <Pick
               label="Situation"
               value={settings.scene}
-              options={SCENES.map((s) => ({ value: s.id, label: s.label }))}
+              options={SCENES.map((s) => ({ value: s.id, label: s.label, group: s.group }))}
               onChange={(scene) => onChange({ scene })}
             />
             . Explain things in{' '}
@@ -156,7 +167,8 @@ export function Home({ settings, onChange, onStart, starting, problem, onUseKeyb
               Start talking
             </button>
             <p>
-              {language.partner} speaks first. Then just answer out loud. There’s nothing to type.
+              {language.partner} speaks first. Then just answer out loud. You can ask about any word on the way:{' '}
+              <span lang={language.speech}>“{language.ask}”</span>
             </p>
           </div>
           {problem && (

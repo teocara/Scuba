@@ -4,8 +4,8 @@ import { audioContext, preferSpeaker, runningContext } from './audio'
 import type { Silence, Voice } from './voice'
 
 interface Engine {
-  load(onProgress: (share: number) => void): Promise<unknown>
-  speak(text: string, rate: number): Promise<Float32Array>
+  load(language: string, onProgress: (share: number) => void): Promise<unknown>
+  speak(language: string, text: string, rate: number): Promise<Float32Array>
 }
 
 const SAMPLE_RATE = 22_050
@@ -61,14 +61,17 @@ function workerEngine(): Engine {
       calls.set(id, { resolve, reject, onProgress })
       worker.postMessage({ id, ...message })
     })
-  return { load: (onProgress) => ask({}, onProgress), speak: (text, rate) => ask({ text, rate }) }
+  return {
+    load: (language, onProgress) => ask({ language }, onProgress),
+    speak: (language, text, rate) => ask({ language, text, rate }),
+  }
 }
 
 async function ready(engine: Engine) {
   let timer = 0
   try {
     await Promise.race([
-      engine.load((share) => {
+      engine.load('sv', (share) => {
         setProgress(share)
         wait()
       }),
@@ -110,6 +113,18 @@ export function prepareVoice(): Promise<Engine> {
   return engine
 }
 
+let english: Promise<unknown> | null = null
+/** Gets the voice for explanations in English. It can follow later. */
+export function prepareEnglish(): Promise<unknown> {
+  english ??= prepareVoice().then((voice) => voice.load('en', () => {}))
+  english.catch(() => (english = null))
+  return english
+}
+
+/** How long an explanation may wait for its voice before it is only shown. */
+const ENGLISH_WAIT_MS = 10_000
+const giveUp = (ms: number) => new Promise<null>((resolve) => setTimeout(() => resolve(null), ms))
+
 const sentences = (text: string) => text.match(/[\s\S]+?(?:[.!?…]+["”’)]*(?=\s|$)|$)/g)?.map((s) => s.trim()).filter(Boolean) ?? []
 
 export class BuiltInVoice implements Voice {
@@ -128,14 +143,22 @@ export class BuiltInVoice implements Voice {
     return Promise.resolve(true)
   }
 
-  say(text: string, rate: number) {
+  say(text: string, rate: number, tag = 'sv') {
+    const language = tag.split('-')[0]
+    // Other languages are only shown on the screen.
+    if (language !== 'sv' && language !== 'en') return
     preferSpeaker()
     // Within the tap, if there was one, so that the phone allows the sound.
     void audioContext().resume().catch(() => {})
     const round = this.round
     for (const sentence of sentences(text)) {
       this.pending++
-      const samples = prepareVoice().then((voice) => (round === this.round ? voice.speak(sentence, rate) : null))
+      const samples = prepareVoice().then((voice) => {
+        if (round !== this.round) return null
+        const spoken = voice.speak(language, sentence, rate)
+        // Without its voice, an explanation can still be read.
+        return language === 'en' ? Promise.race([spoken.catch(() => null), giveUp(ENGLISH_WAIT_MS)]) : spoken
+      })
       // Handled below. This stops a warning while earlier sentences play.
       samples.catch(() => {})
       this.last = this.last

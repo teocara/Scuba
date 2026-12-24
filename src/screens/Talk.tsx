@@ -1,7 +1,8 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { Fragment, useEffect, useRef, useSyncExternalStore } from 'react'
 import { Fields } from '../Fields'
 import type { Conversation, Phase } from '../lib/conversation'
 import { canListen } from '../lib/speech'
+import { passages } from '../lib/text'
 import type { Setup } from '../lib/tutor'
 import { useVoiceProgress } from '../lib/useVoiceProgress'
 import { SoundSwitch } from '../SoundSwitch'
@@ -14,6 +15,7 @@ interface Props {
   onShowWords: (show: boolean) => void
   keyboard: boolean
   onKeyboard: (keyboard: boolean) => void
+  onHandsFree: (handsFree: boolean) => void
   onEditKey: () => void
   onEditVoice: () => void
   claudeVoice: boolean
@@ -53,7 +55,7 @@ function useScreenAwake() {
   }, [])
 }
 
-export function Talk({ conversation, setup, showWords, onShowWords, keyboard, onKeyboard, onEditKey, onEditVoice, claudeVoice, onEnd }: Props) {
+export function Talk({ conversation, setup, showWords, onShowWords, keyboard, onKeyboard, onHandsFree, onEditKey, onEditVoice, claudeVoice, onEnd }: Props) {
   const state = useSyncExternalStore(conversation.subscribe, conversation.getSnapshot)
   const energy = useRef(0)
   useScreenAwake()
@@ -66,27 +68,29 @@ export function Talk({ conversation, setup, showWords, onShowWords, keyboard, on
     [conversation],
   )
 
-  const { phase, line, heard, help, problem, unheard, mic, silence } = state
+  const { phase, line, heard, help, problem, unheard, mic, silence, mode, asking, owed: owedReply } = state
   const { language, scene } = setup
   const name = language.partner
   const started = state.turns.length > 0
-  // After a failed reply the learner's words are still waiting for an answer.
-  const owedReply = problem !== null && phase === 'waiting' && state.turns.at(-1)?.who !== 'partner'
   // Without a voice, reading is the only way to follow.
   const loading = useVoiceProgress()
   const wordsOn = showWords || silence !== null
+  // Explanations are always shown, since not every voice can say them.
+  const shown = passages(line).filter((part) => wordsOn || part.native)
 
   const status: Record<Phase, string> = {
     speaking: `${name} is speaking`,
     thinking: line && loading !== null ? `Getting ${name}’s voice ready: ${Math.round(loading * 100)}%` : started ? `${name} is thinking` : `${name} is on the way`,
-    listening: heard
+    listening: asking && !heard && mic === 'on'
+      ? `Ask your question in ${setup.native}.`
+      : heard
       ? 'Listening. Pause when you’ve finished.'
       : mic === 'voice'
         ? 'Your turn. I can hear a voice.'
         : mic === 'on'
           ? 'Your turn. The microphone is on.'
           : 'Your turn. Opening the microphone…',
-    waiting: keyboard ? 'Your turn.' : 'Your turn. Tap Talk, then speak.',
+    waiting: keyboard ? 'Your turn.' : mode === 'auto' ? 'Tap Talk when you’re ready to go on.' : 'Your turn. Tap Talk, then speak.',
     ended: '',
   }
 
@@ -122,9 +126,19 @@ export function Talk({ conversation, setup, showWords, onShowWords, keyboard, on
                   : `There’s no ${language.name} voice here, so ${name}’s words are shown instead. You can add one in your device’s speech settings.`}
             </p>
           )}
-          {wordsOn && line && (
+          {shown.length > 0 && (
             <p className="line" lang={language.speech}>
-              {line}
+              {shown.map((part, i) => (
+                <Fragment key={i}>
+                  {part.native ? (
+                    <span className="explained" lang={setup.nativeCode} dir="auto">
+                      {part.text}
+                    </span>
+                  ) : (
+                    part.text
+                  )}{' '}
+                </Fragment>
+              ))}
             </p>
           )}
         </>
@@ -170,7 +184,7 @@ export function Talk({ conversation, setup, showWords, onShowWords, keyboard, on
           )}
 
           {wordsOn && heard && (
-            <p className="heard" lang={language.speech}>
+            <p className="heard" lang={asking ? setup.nativeCode : language.speech}>
               {heard}
             </p>
           )}
@@ -207,16 +221,41 @@ export function Talk({ conversation, setup, showWords, onShowWords, keyboard, on
             </button>
           </div>
           <p className="status">{owedReply ? '' : status[phase]}</p>
+          <div className="requests">
+            {!keyboard && (
+              <button type="button" className="quiet" onClick={conversation.ask} disabled={phase === 'thinking' || owedReply || !started}>
+                Ask in {setup.native}
+              </button>
+            )}
+            <button type="button" className="quiet" onClick={() => conversation.wish('explain')} disabled={phase === 'thinking' || owedReply || !line}>
+              Explain
+            </button>
+            <button type="button" className="quiet" onClick={() => conversation.wish('change')} disabled={phase === 'thinking' || owedReply || !started}>
+              New topic
+            </button>
+          </div>
+          <div className="links">
+          {mode === 'auto' && (phase === 'listening' || phase === 'speaking') && (
+            <button type="button" className="link" onClick={conversation.hush}>
+              Pause
+            </button>
+          )}
+          {!keyboard && phase !== 'thinking' && !owedReply && (
+            <button type="button" className="link" onClick={() => onHandsFree(mode !== 'auto')}>
+              {mode === 'auto' ? 'Take turns by tapping' : 'Go hands-free'}
+            </button>
+          )}
           {(phase === 'waiting' || phase === 'speaking') && !owedReply && started && (
             <button type="button" className="link" onClick={onEditVoice}>
               Can’t hear {name}?
             </button>
           )}
-          {canListen() && (keyboard || unheard || conversation.mode !== 'auto') && (
+          {canListen() && (keyboard || unheard || phase === 'waiting') && (
             <button type="button" className={unheard ? 'primary' : 'link'} onClick={() => onKeyboard(!keyboard)}>
               {keyboard ? 'Use the Talk button' : 'Use keyboard microphone'}
             </button>
           )}
+          </div>
         </div>
       }
     />

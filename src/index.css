@@ -357,6 +357,21 @@ button:disabled {
   font-size: 0.9375rem;
 }
 
+.explained {
+  font-size: 0.72em;
+  font-weight: 450;
+}
+.requests,
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+}
+.links {
+  column-gap: 1.25rem;
+}
+
 /* Speaking through the keyboard */
 
 .speak-field {

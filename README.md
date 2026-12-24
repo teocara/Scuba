@@ -26,15 +26,16 @@ The same app is built in two ways:
 | Voices | Claude's where the language is offered, else the device's | The device's |
 
 The microphone needs a browser with speech recognition: Chrome, Edge or Safari.
-Phones only listen reliably after a tap, so there you tap Talk for each turn.
+The microphone opens by itself on each turn. If a phone refuses that, the app
+switches to tapping Talk for each turn.
 Where the browser can't listen (Firefox, the Claude apps, some phones), the app
 takes speech through the phone keyboard's own microphone.
 
 Swedish also has a voice that runs in the page itself, about 34 MB downloaded
-once. iPhones use it because they can keep the browser's own speech silent. For
+once, plus 19 MB for the voice that explains things in English. iPhones use it because they can keep the browser's own speech silent. For
 the artifact, publish `dist-artifact/voice/` beside `index.html`. It is Piper's
 [lisa](https://huggingface.co/rhasspy/piper-voices/tree/main/sv/sv_SE/lisa/medium)
-voice, with [eSpeak NG](https://github.com/espeak-ng/espeak-ng) (GPL-3.0) and
+and cori (en_GB) voices, with [eSpeak NG](https://github.com/espeak-ng/espeak-ng) (GPL-3.0) and
 [ONNX Runtime](https://onnxruntime.ai) (MIT).
 
 The artifact needs these capabilities declared: `sample`, `speech`, `tts` and
@@ -59,7 +60,7 @@ with sign-in between the app and Anthropic.
 
 ```bash
 npm install
-npm run voice    # once: gets the built-in Swedish voice
+npm run voice    # once: gets the built-in voices
 npm run dev      # the microphone works on localhost, or over https
 npm test
 npm run lint

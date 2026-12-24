@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react'
 import { KeyDialog } from './KeyDialog'
 import { Conversation, type TurnMode } from './lib/conversation'
 import { nativeName } from './lib/native'
-import { languageOf, levelOf, sceneOf } from './lib/options'
+import { languageOf, levelOf, sceneOf, randomTwist } from './lib/options'
 import { ON_PLAN, sampleReady, ttsReady } from './lib/plan'
 import { PlanTutor } from './lib/plan-tutor'
-import { canListen, checkMicrophone, NEEDS_TAP } from './lib/speech'
-import { loadKey, loadPhrases, loadSettings, saveKey, saveSettings, type Settings } from './lib/store'
+import { canListen, checkMicrophone } from './lib/speech'
+import { loadKey, loadPhrases, loadSettings, saveKey, saveSettings, type Settings, loadOpenings, saveOpening } from './lib/store'
 import { explain, TutorError, type Setup, type Turn, type Tutor } from './lib/tutor'
-import { prepareVoice } from './lib/built-in'
+import { prepareEnglish, prepareVoice } from './lib/built-in'
 import { isClaudeVoice, unlockSpeech, usesBuiltIn } from './lib/voice'
 import { Home } from './screens/Home'
 import { VoiceDialog } from './VoiceDialog'
@@ -55,14 +55,17 @@ export default function App() {
   useEffect(() => {
     // Once the device's own voices have had time to load.
     const timer = setTimeout(() => {
-      if (usesBuiltIn(speech)) prepareVoice().catch(() => {})
+      if (!usesBuiltIn(speech)) return
+      const ready = settings.native === 'en' ? prepareEnglish() : prepareVoice()
+      ready.catch(() => {})
     }, 800)
     return () => clearTimeout(timer)
-  }, [speech, voiceId])
+  }, [speech, voiceId, settings.native])
 
   // Where the browser has no speech recognition, the keyboard's is the only way.
   const keyboard = settings.keyboard || !canListen()
-  const modeFor = (keyboard: boolean): TurnMode => (keyboard ? 'keyboard' : NEEDS_TAP ? 'tap' : 'auto')
+  const modeFor = (keyboard: boolean, handsFree = settings.handsFree): TurnMode =>
+    keyboard ? 'keyboard' : handsFree ? 'auto' : 'tap'
 
   const start = async (key = apiKey, byKeyboard = keyboard) => {
     if (!ON_PLAN && !key) {
@@ -73,6 +76,9 @@ export default function App() {
     const setup: Setup = {
       language: languageOf(settings.language),
       native: nativeName(settings.native),
+      nativeCode: settings.native,
+      twist: randomTwist(),
+      openings: loadOpenings(settings.language),
       level: levelOf(settings.level),
       scene: sceneOf(settings.scene),
       revisit: loadPhrases()
@@ -129,6 +135,10 @@ export default function App() {
             change({ keyboard: next })
             screen.conversation.setMode(modeFor(next))
           }}
+          onHandsFree={(handsFree) => {
+            change({ handsFree })
+            screen.conversation.setMode(modeFor(false, handsFree))
+          }}
           onShowWords={(showWords) => change({ showWords })}
           onEditKey={() => {
             screen.conversation.end()
@@ -138,6 +148,7 @@ export default function App() {
           onEnd={() => {
             screen.conversation.end()
             const { turns, spokenMs } = screen.conversation.getSnapshot()
+            if (turns.length) saveOpening(screen.setup.language.code, turns[0].text)
             if (turns.some((t) => t.who === 'learner')) {
               setScreen({ name: 'review', tutor: screen.tutor, setup: screen.setup, turns, spokenMs })
             } else goHome()

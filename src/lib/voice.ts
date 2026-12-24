@@ -18,8 +18,8 @@ export interface Voice {
   /** Called if speech gets switched off, so the words can be shown instead. */
   onSilenced: (why: Silence) => void
   available(): Promise<boolean>
-  /** Queues text to be spoken after anything already queued. */
-  say(text: string, rate: number): void
+  /** Queues text to be spoken after anything already queued. `tag` is for text in another language. */
+  say(text: string, rate: number, tag?: string): void
   /** Resolves when everything queued has been spoken or cancelled. */
   finished(): Promise<void>
   cancel(): void
@@ -86,10 +86,16 @@ export function unlockSpeech(tag: string) {
 /** How long a voice may take to make a sound before another gets a try. */
 const START_MS = 3000
 
+interface Line {
+  text: string
+  rate: number
+  tag: string
+}
+
 class BrowserVoice implements Voice {
   /** Voices that turned out not to play. */
   private failures = 0
-  private queue: { text: string; rate: number }[] = []
+  private queue: Line[] = []
   private current: SpeechSynthesisUtterance | null = null
   private waiting: (() => void)[] = []
   private watchdog = 0
@@ -116,9 +122,9 @@ class BrowserVoice implements Voice {
     return deviceVoices(this.tag).length > 0
   }
 
-  say(text: string, rate: number) {
+  say(text: string, rate: number, tag = this.tag) {
     if (!('speechSynthesis' in window)) return
-    this.queue.push({ text, rate })
+    this.queue.push({ text, rate, tag })
     if (!this.current) this.next()
   }
 
@@ -141,8 +147,8 @@ class BrowserVoice implements Voice {
   }
 
   /** Voices to try, in order. The last leaves the choice to the browser. */
-  private candidates(): (SpeechSynthesisVoice | undefined)[] {
-    const voices = deviceVoices(this.tag)
+  private candidates(tag: string): (SpeechSynthesisVoice | undefined)[] {
+    const voices = deviceVoices(tag)
     const chosen = voices.find((v) => v.voiceURI === this.uri)
     return [...new Set([chosen, ...voices].filter(Boolean).slice(0, 3)), undefined]
   }
@@ -150,7 +156,7 @@ class BrowserVoice implements Voice {
   private next() {
     const item = this.queue.shift()
     if (item) {
-      this.attempt(item, this.candidates().slice(this.failures))
+      this.attempt(item, this.candidates(item.tag).slice(item.tag === this.tag ? this.failures : 0))
       return
     }
     this.current = null
@@ -161,9 +167,9 @@ class BrowserVoice implements Voice {
    * Speaks with the first voice. Browsers list voices that can't play, and
    * report it with an error or not at all, so move on if no sound starts.
    */
-  private attempt(item: { text: string; rate: number }, [voice, ...others]: (SpeechSynthesisVoice | undefined)[]) {
+  private attempt(item: Line, [voice, ...others]: (SpeechSynthesisVoice | undefined)[]) {
     const utterance = new SpeechSynthesisUtterance(item.text)
-    utterance.lang = voice ? voice.lang.replace('_', '-') : this.tag
+    utterance.lang = voice ? voice.lang.replace('_', '-') : item.tag
     utterance.rate = item.rate
     if (voice) utterance.voice = voice
     let started = false
@@ -178,7 +184,7 @@ class BrowserVoice implements Voice {
       clearTimeout(this.watchdog)
       this.onReport?.(`${voice?.name ?? 'The default voice'} didn’t play: ${code}.`)
       if (others.length) {
-        this.failures++
+        if (item.tag === this.tag) this.failures++
         this.current = null
         hush()
         this.attempt(item, others)
@@ -283,22 +289,22 @@ class ClaudeVoice implements Voice {
     return Promise.resolve(true)
   }
 
-  say(text: string, rate: number) {
+  say(text: string, rate: number, tag = this.tag) {
     if (this.silenced) return
     if (this.backup) {
-      this.backup.say(text, rate)
+      this.backup.say(text, rate, tag)
       return
     }
     if (!plan.sound.on) {
       // Off since the page loaded: let the device speak meanwhile. Switched
       // off by the learner: stay quiet and show the words.
       if (soundWasOn) this.onSilenced('off')
-      else this.interim().say(text, rate)
+      else this.interim().say(text, rate, tag)
       return
     }
     hearFrom(this)
     const round = this.round
-    const line = [{ text, rate, language: this.tag, ...(this.name ? { voice: this.name } : {}) }]
+    const line = [{ text, rate, language: tag, ...(this.name ? { voice: this.name } : {}) }]
     // The first line replaces anything still playing. The rest join it.
     const spoken = this.fresh ? this.tts.speak(line) : this.tts.add(line)
     if (this.fresh) {
@@ -321,7 +327,7 @@ class ClaudeVoice implements Voice {
           this.onSilenced('off')
           return
         }
-        this.useBackup().say(text, rate)
+        this.useBackup().say(text, rate, tag)
       })
       .finally(() => {
         if (round !== this.round) return
