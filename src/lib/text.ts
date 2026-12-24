@@ -76,3 +76,15 @@ export const plain = (text: string) =>
 
 /** False while an explanation is still arriving. */
 export const isWhole = (text: string) => text.split('[[').length === text.split(']]').length
+
+/**
+ * The partner may begin with {{what the learner most likely said}}, when that
+ * differs from what was recognised. `ready` is false while it may still come.
+ */
+export function takeUnderstood(text: string): { ready: boolean; understood: string; rest: string } {
+  const start = text.trimStart()
+  if (start && !start.startsWith('{')) return { ready: true, understood: '', rest: start }
+  const end = start.indexOf('}}')
+  if (end < 0) return { ready: false, understood: '', rest: '' }
+  return { ready: true, understood: start.slice(0, end).replace(/^\{+/, '').trim(), rest: start.slice(end + 2).trimStart() }
+}

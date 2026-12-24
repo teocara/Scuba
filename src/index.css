@@ -357,6 +357,10 @@ button:disabled {
   font-size: 0.9375rem;
 }
 
+.understood {
+  font-size: 1rem;
+  opacity: 0.8;
+}
 .explained {
   font-size: 0.72em;
   font-weight: 450;

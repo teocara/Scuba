@@ -69,7 +69,11 @@ export function PhraseList({ phrases, language, keyboard, onSaid }: Props) {
       tag: language.speech,
       pauseMs: 1500,
       onHeard: () => {},
-      onDone: (text) => check(phrase, text),
+      onDone: (text, _spokenMs, _trace, others) => {
+        // Any of the guesses may be the right one.
+        const score = (guess: string) => compareSpeech(phrase.text, guess, language.speech).score
+        check(phrase, others.reduce((best, guess) => (score(guess) > score(best) ? guess : best), text))
+      },
       onError: (_error, code) => {
         setActive(null)
         setProblem(`Couldn’t listen. Check that the microphone is allowed for this site and that you’re online. (Browser message: ${code})`)

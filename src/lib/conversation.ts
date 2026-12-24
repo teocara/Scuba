@@ -1,6 +1,6 @@
 import { listen, NEEDS_TAP, type ListenError, type Listening, type MicState } from './speech'
 import { speechTag } from './options'
-import { isWhole, passages, plain, takeSentences } from './text'
+import { isWhole, passages, plain, takeSentences, takeUnderstood } from './text'
 import { explain, OPENING, REQUESTS, type Help, type Message, type Problem, type Setup, type Turn, type Tutor } from './tutor'
 import { createVoice, type Silence, type Voice } from './voice'
 
@@ -75,6 +75,8 @@ export class Conversation {
   private autoFailures = 0
   private autoWorks = false
   private listening: Listening | null = null
+  /** Length of the history before the learner's last turn. */
+  private beforeTurn = 0
   private pending: AbortController | null = null
   /** Goes up whenever the floor changes hands, so late events can be ignored. */
   private step = 0
@@ -229,8 +231,10 @@ export class Conversation {
     if (mode === 'auto' && phase === 'waiting' && !this.snapshot.owed) this.learnerTurn()
   }
 
-  private heardTurn(text: string, spokenMs: number, asking = false) {
-    this.history.push({ role: 'user', content: text })
+  private heardTurn(text: string, spokenMs: number, asking = false, others: string[] = []) {
+    this.beforeTurn = this.history.length
+    const guesses = others.length ? `\n(Other guesses: ${others.map((guess) => `“${guess}”`).join(', ')})` : ''
+    this.history.push({ role: 'user', content: text + guesses })
     this.set({
       heard: text,
       mic: null,
@@ -238,6 +242,27 @@ export class Conversation {
       spokenMs: this.snapshot.spokenMs + (asking ? 0 : spokenMs),
     })
     void this.partnerTurn()
+  }
+
+  /** The learner was misheard: forget their last turn and the reply to it, and listen again. */
+  sayAgain = () => {
+    this.takeFloor()
+    const { turns } = this.snapshot
+    const last = turns.findLastIndex((turn) => turn.who === 'learner')
+    if (last < 0) return
+    const asking = Boolean(turns[last].native)
+    this.history.length = this.beforeTurn
+    this.set({ turns: turns.slice(0, last), line: turns[last - 1]?.text ?? '', help: null })
+    this.quiet = 0
+    if (this.snapshot.mode === 'keyboard') this.set({ phase: 'waiting', heard: '' })
+    else this.learnerTurn({ asking })
+  }
+
+  /** The partner made out something other than what was recognised. */
+  private correctHeard(text: string) {
+    const { turns } = this.snapshot
+    if (turns.at(-1)?.who !== 'learner') return
+    this.set({ heard: text, turns: [...turns.slice(0, -1), { ...turns.at(-1)!, text }] })
   }
 
   repeatSlower = async () => {
@@ -290,7 +315,7 @@ export class Conversation {
         this.onPulse()
         this.set({ heard })
       },
-      onDone: (text, spokenMs, trace) => {
+      onDone: (text, spokenMs, trace, others) => {
         if (step !== this.step) return
         if (text) {
           this.quiet = 0
@@ -298,7 +323,7 @@ export class Conversation {
             this.autoWorks = true
             this.autoFailures = 0
           }
-          this.heardTurn(text, spokenMs, asking)
+          this.heardTurn(text, spokenMs, asking, others)
           return
         }
         const { mic } = this.snapshot
@@ -378,29 +403,39 @@ export class Conversation {
     let received = ''
     let buffer = ''
     let begun = false
+    let opened = false
     try {
       const onText = (delta: string) => {
         if (step !== this.step) return
         received += delta
-        this.partial = received.trim()
+        const { ready, understood, rest } = takeUnderstood(received)
+        if (!ready) return
+        if (opened) buffer += delta
+        else {
+          opened = true
+          buffer = rest
+          if (understood) this.correctHeard(understood)
+        }
+        this.partial = rest.trim()
         this.set({ line: this.partial })
-        buffer += delta
         if (begun) return
         // Speak the first sentence at once, to keep the wait short. The rest
         // follows in one go, because a voice sounds choppy sentence by sentence.
-        const { ready, rest } = takeSentences(buffer, language.speech)
-        const first = ready.join(' ')
+        const next = takeSentences(buffer, language.speech)
+        const first = next.ready.join(' ')
         if (!first || !isWhole(first)) return
         begun = true
-        buffer = rest
+        buffer = next.rest
         this.speak(first, level.rate)
       }
       const { line, content } = await this.tutor.reply(this.history, onText, request.signal)
       if (step !== this.step) return
 
-      this.speak(buffer, level.rate)
+      // Curly brackets that were never closed.
+      const whole = opened ? line : line.replace(/[{}]/g, '').trim()
+      this.speak(opened ? buffer : whole, level.rate)
 
-      this.commitPartner(line, content)
+      this.commitPartner(takeUnderstood(whole).rest, content)
     } catch (error) {
       if (step !== this.step) return
       this.partial = '' // The retry will replace it.

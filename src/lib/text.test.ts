@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compareSpeech, takeSentences, isWhole, passages, plain } from './text'
+import { compareSpeech, takeSentences, isWhole, passages, plain, takeUnderstood } from './text'
 
 describe('takeSentences', () => {
   it('holds back the last segment until more text arrives', () => {
@@ -57,5 +57,17 @@ describe('explanations', () => {
   })
   it('drops stray punctuation', () => {
     expect(passages('[[It means yes]].')).toEqual([{ text: 'It means yes', native: true }])
+  })
+})
+
+describe('takeUnderstood', () => {
+  it('waits for the whole of it', () => {
+    expect(takeUnderstood('').ready).toBe(false)
+    expect(takeUnderstood('{').ready).toBe(false)
+    expect(takeUnderstood('{{Jag vill ha').ready).toBe(false)
+  })
+  it('separates it from the reply', () => {
+    expect(takeUnderstood('{{Jag vill ha te.}} Gärna!')).toEqual({ ready: true, understood: 'Jag vill ha te.', rest: 'Gärna!' })
+    expect(takeUnderstood('Hej!')).toEqual({ ready: true, understood: '', rest: 'Hej!' })
   })
 })

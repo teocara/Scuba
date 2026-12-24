@@ -6,6 +6,7 @@ interface Recognition {
   lang: string
   continuous: boolean
   interimResults: boolean
+  maxAlternatives: number
   onresult: ((event: { results: SpeechRecognitionResultList }) => void) | null
   onerror: ((event: { error: string }) => void) | null
   onstart: (() => void) | null
@@ -46,8 +47,11 @@ export interface ListenOptions {
   pauseMs: number
   onState?: (state: MicState) => void
   onHeard: (text: string) => void
-  /** `text` is empty if nothing was said. `spokenMs` is time spent talking. */
-  onDone: (text: string, spokenMs: number, trace: string) => void
+  /**
+   * `text` is empty if nothing was said. `spokenMs` is time spent talking.
+   * `others` are the recognizer's other guesses at the same words.
+   */
+  onDone: (text: string, spokenMs: number, trace: string, others: string[]) => void
   /** `code` is the browser's own name for what went wrong. */
   onError: (error: ListenError, code: string) => void
 }
@@ -156,12 +160,23 @@ function begin(recognition: Recognition, onRefused: () => void, way: Way) {
   }, 1000)
 }
 
+/** The whole of what was said, with one part at a time swapped for another guess. */
+function otherGuesses(results: SpeechRecognitionResultList, glue: string): string[] {
+  const parts = Array.from(results, (result) => Array.from(result, (guess) => guess.transcript.trim()).filter(Boolean))
+  const best = parts.map((guesses) => guesses[0] ?? '')
+  const all = parts.flatMap((guesses, i) =>
+    guesses.slice(1).map((guess) => best.map((part, j) => (i === j ? guess : part)).filter(Boolean).join(glue)),
+  )
+  return [...new Set(all)].slice(0, 6)
+}
+
 export function listen({ tag, tapped, pauseMs, onState, onHeard, onDone, onError }: ListenOptions): Listening {
   const Recognizer = recognitionClass()
   const glue = /^(ja|zh)/.test(tag) ? '' : ' '
 
   let committed = ''
   let session = ''
+  let others: string[] = []
   let closed = false
   let finishing = false
   let firstHeard = 0
@@ -211,7 +226,7 @@ export function listen({ tag, tapped, pauseMs, onState, onHeard, onDone, onError
         wayIndex++
       }
     }
-    onDone(text(), firstHeard ? lastHeard - firstHeard + 400 : 0, details)
+    onDone(text(), firstHeard ? lastHeard - firstHeard + 400 : 0, details, others.filter((guess) => guess !== text()))
   }
   const finish = () => {
     if (closed || finishing) return
@@ -219,7 +234,7 @@ export function listen({ tag, tapped, pauseMs, onState, onHeard, onDone, onError
     clearTimeout(timer)
     // stop() lets the recognizer settle its last words, then fires onend.
     // iPhones may send the first words only now.
-    timer = window.setTimeout(deliver, isApplePhone && !text() ? 3500 : 1200)
+    timer = window.setTimeout(deliver, isApplePhone ? (text() ? 2000 : 3500) : 1200)
     recognition?.stop()
   }
 
@@ -235,6 +250,7 @@ export function listen({ tag, tapped, pauseMs, onState, onHeard, onDone, onError
     r.continuous = way.continuous
     r.onstart = () => note('start')
     r.interimResults = true
+    r.maxAlternatives = 5
     r.onaudiostart = () => {
       note('audio')
       cameOn()
@@ -253,6 +269,7 @@ export function listen({ tag, tapped, pauseMs, onState, onHeard, onDone, onError
         .filter(Boolean)
         .join(glue)
       if (!session) return
+      others = otherGuesses(event.results, glue).map((guess) => [committed, guess].filter(Boolean).join(glue))
       lastHeard = Date.now()
       firstHeard ||= lastHeard
       onHeard(text())

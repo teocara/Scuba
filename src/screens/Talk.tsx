@@ -74,6 +74,9 @@ export function Talk({ conversation, setup, showWords, onShowWords, keyboard, on
   const started = state.turns.length > 0
   // Without a voice, reading is the only way to follow.
   const loading = useVoiceProgress()
+  const heardNow = phase === 'listening' && heard !== ''
+  // What was understood stays up during the reply, so that a mistake shows.
+  const lastSaid = phase === 'listening' && !heard && state.turns.at(-1)?.who === 'partner' && state.turns.at(-2)?.who === 'learner' ? state.turns.at(-2) : undefined
   const wordsOn = showWords || silence !== null
   // Explanations are always shown, since not every voice can say them.
   const shown = passages(line).filter((part) => wordsOn || part.native)
@@ -183,6 +186,11 @@ export function Talk({ conversation, setup, showWords, onShowWords, keyboard, on
             </div>
           )}
 
+          {wordsOn && lastSaid && (
+            <p className="heard understood" lang={lastSaid.native ? setup.nativeCode : language.speech}>
+              I heard: {lastSaid.text}
+            </p>
+          )}
           {wordsOn && heard && (
             <p className="heard" lang={asking ? setup.nativeCode : language.speech}>
               {heard}
@@ -235,6 +243,14 @@ export function Talk({ conversation, setup, showWords, onShowWords, keyboard, on
             </button>
           </div>
           <div className="links">
+          {(phase === 'speaking' || phase === 'listening' || phase === 'waiting') &&
+            !heardNow &&
+            state.turns.at(-1)?.who === 'partner' &&
+            state.turns.at(-2)?.who === 'learner' && (
+              <button type="button" className="link" onClick={conversation.sayAgain}>
+                That’s not what I said
+              </button>
+            )}
           {mode === 'auto' && (phase === 'listening' || phase === 'speaking') && (
             <button type="button" className="link" onClick={conversation.hush}>
               Pause
