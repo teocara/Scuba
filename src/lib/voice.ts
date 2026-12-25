@@ -429,7 +429,7 @@ const prefersBuiltIn = (tag: string) => Boolean(builtInName(languageCode(tag))) 
 /** A voice that needs nobody's permission. */
 function localVoice(tag: string, choice = ''): Voice {
   const poor = !deviceVoices(tag).some((v) => quality(v) >= 2)
-  if (builtInName(languageCode(tag)) && (choice === BUILT_IN || isApplePhone || (!choice && poor))) return new BuiltInVoice()
+  if (builtInName(languageCode(tag)) && (choice === BUILT_IN || isApplePhone || (!choice && poor))) return new BuiltInVoice(tag)
   return new BrowserVoice(tag, choice.startsWith(DEVICE) ? choice.slice(DEVICE.length) : undefined)
 }
 

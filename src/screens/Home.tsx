@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { createElement, useEffect, useRef, useState } from 'react'
 import { Fields } from '../Fields'
 import { nativeOptions } from '../lib/native'
 import { LANGUAGES, languageOf, LEVELS, SCENES, type LevelId } from '../lib/options'
@@ -91,6 +91,15 @@ export function Home({ settings, onChange, onStart, starting, problem, onUseKeyb
               <button type="button" className="quiet" onClick={onEditVoice}>
                 Voice
               </button>
+              {/* claude.ai shows this and runs it, for people who may share. */}
+              {ON_PLAN &&
+                createElement(
+                  'claude-share',
+                  { hidden: true },
+                  <button type="button" className="quiet">
+                    Share
+                  </button>,
+                )}
             {!ON_PLAN && (
               <button type="button" className="quiet" onClick={onEditKey}>
                 API key

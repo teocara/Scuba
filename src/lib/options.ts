@@ -13,6 +13,7 @@ export interface Language {
 
 export const LANGUAGES: Language[] = [
   { code: 'sv', speech: 'sv-SE', name: 'Swedish', hello: 'Hej!', partner: 'Elin', ask: 'Hur säger man …?', sample: 'Hej! Vad roligt att träffas. Vad vill du prata om idag?' },
+  { code: 'da', speech: 'da-DK', name: 'Danish', hello: 'Hej!', partner: 'Mikkel', ask: 'Hvordan siger man …?', sample: 'Hej! Hvor er det hyggeligt at møde dig. Hvad vil du gerne tale om i dag?' },
   { code: 'es', speech: 'es-ES', name: 'Spanish', hello: '¡Hola!', partner: 'Lucía', ask: '¿Cómo se dice …?', sample: '¡Hola! Me alegro de conocerte. ¿De qué quieres hablar hoy?' },
   { code: 'it', speech: 'it-IT', name: 'Italian', hello: 'Ciao!', partner: 'Giulia', ask: 'Come si dice …?', sample: 'Ciao! Che piacere conoscerti. Di cosa vuoi parlare oggi?' },
   { code: 'fr', speech: 'fr-FR', name: 'French', hello: 'Salut !', partner: 'Camille', ask: 'Comment dit-on … ?', sample: 'Salut ! Ravie de te rencontrer. De quoi veux-tu parler aujourd’hui ?' },

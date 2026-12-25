@@ -1,5 +1,5 @@
 // The built-in voices: eSpeak turns text into sounds, and a neural model
-// (Piper's "lisa" for Swedish, "cori" for English) speaks them. Runs in the browser, in a worker if possible.
+// (from Piper, one for each language) speaks them. Runs in the browser, in a worker if possible.
 // The other files here come from `npm run voice`.
 
 
@@ -29,6 +29,7 @@ async function download(name, onBytes) {
 
 const VOICES = {
   sv: { file: 'lisa', espeak: 'sv' },
+  da: { file: 'talesyntese', espeak: 'da' },
   en: { file: 'cori', espeak: 'en' },
 }
 
@@ -57,8 +58,19 @@ const loadShared = (onBytes) => {
 }
 
 const loaded = {}
+/** Phones have little memory, so keep one language to learn, plus English. */
+function dropOthers() {
+  for (const language of Object.keys(loaded)) {
+    if (language === 'en') continue
+    const old = loaded[language]
+    delete loaded[language]
+    old.then(({ session }) => inTurn(() => session.release())).catch(() => {})
+  }
+}
+
 /** `onProgress` gets the share downloaded, from 0 to 1. */
 export function load(language, onProgress) {
+  if (!loaded[language] && language !== 'en') dropOthers()
   loaded[language] ??= (async () => {
     const { file } = VOICES[language]
     const total = 19.4e6 + (shared ? 0 : 14.8e6)
@@ -72,8 +84,11 @@ export function load(language, onProgress) {
     const session = await inTurn(() => ort.InferenceSession.create(model, { executionProviders: ['wasm'] }))
     return { ort, session, speaker, ids: config.phoneme_id_map }
   })()
-  loaded[language].catch(() => delete loaded[language])
-  return loaded[language]
+  const mine = loaded[language]
+  mine.catch(() => {
+    if (loaded[language] === mine) delete loaded[language]
+  })
+  return mine
 }
 
 /** eSpeak drops punctuation, but the model needs it for its melody. */

@@ -13,7 +13,7 @@ const SAMPLE_RATE = 22_050
 const STALLED_MS = 45_000
 
 /** Languages with a built-in voice, and its name. */
-const VOICES: Record<string, string> = { sv: 'Lisa' }
+const VOICES: Record<string, string> = { sv: 'Lisa', da: 'Mikkel' }
 export const builtInName = (code: string): string | undefined => VOICES[code]
 
 // How the download is going, for the screen: null when there's nothing to show.
@@ -67,12 +67,12 @@ function workerEngine(): Engine {
   }
 }
 
-async function ready(engine: Engine) {
+async function ready(engine: Engine, language: string) {
   let timer = 0
   try {
     await Promise.race([
-      engine.load('sv', (share) => {
-        setProgress(share)
+      engine.load(language, (share) => {
+        if (newest === language) setProgress(share)
         wait()
       }),
       new Promise((_, reject) => {
@@ -92,33 +92,49 @@ async function ready(engine: Engine) {
 }
 let stalled = () => {}
 
-let engine: Promise<Engine> | null = null
+let engine: Engine | null = null
+let onPage = false
+const prepared: Partial<Record<string, Promise<Engine>>> = {}
+/** The language asked for last: the one whose progress is shown. */
+let newest = ''
 
-/** Gets the voice ready. Safe to call often. */
-export function prepareVoice(): Promise<Engine> {
-  engine ??= (async () => {
+/** Gets the voice for a language ready. Safe to call often. */
+export function prepareVoice(language: string): Promise<Engine> {
+  const known = prepared[language]
+  if (known) return known
+  newest = language
+  // The engine keeps one language at a time.
+  for (const other of Object.keys(prepared)) delete prepared[other]
+  const mine = (async () => {
     setProgress(0)
     try {
       try {
-        return await ready(workerEngine())
-      } catch {
+        engine ??= workerEngine()
+        return await ready(engine, language)
+      } catch (error) {
+        if (onPage) throw error
         // Some browsers won't run it in a worker. It works here too, less smoothly.
-        return await ready((await import(/* @vite-ignore */ address('engine.js'))) as Engine)
+        engine = (await import(/* @vite-ignore */ address('engine.js'))) as Engine
+        onPage = true
+        return await ready(engine, language)
       }
     } finally {
-      setProgress(null)
+      if (newest === language) setProgress(null)
     }
   })()
-  engine.catch(() => (engine = null))
-  return engine
+  prepared[language] = mine
+  mine.catch(() => {
+    if (prepared[language] === mine) delete prepared[language]
+  })
+  return mine
 }
 
 let english: Promise<unknown> | null = null
-/** Gets the voice for explanations in English. It can follow later. */
-export function prepareEnglish(): Promise<unknown> {
-  english ??= prepareVoice().then((voice) => voice.load('en', () => {}))
-  english.catch(() => (english = null))
-  return english
+/** Gets the voice for explanations in English, after the one for `language`. */
+export function prepareEnglish(language: string): Promise<unknown> {
+  const both = prepareVoice(language).then((voice) => (english ??= voice.load('en', () => {})))
+  both.catch(() => (english = null))
+  return both
 }
 
 /** How long an explanation may wait for its voice before it is only shown. */
@@ -128,6 +144,7 @@ const giveUp = (ms: number) => new Promise<null>((resolve) => setTimeout(() => r
 const sentences = (text: string) => text.match(/[\s\S]+?(?:[.!?…]+["”’)]*(?=\s|$)|$)/g)?.map((s) => s.trim()).filter(Boolean) ?? []
 
 export class BuiltInVoice implements Voice {
+  private language: string
   private round = 0
   private pending = 0
   private last: Promise<void> = Promise.resolve()
@@ -139,21 +156,25 @@ export class BuiltInVoice implements Voice {
   onReport?: (report: string) => void
   onSilenced: (why: Silence) => void = () => {}
 
+  constructor(tag: string) {
+    this.language = tag.split('-')[0]
+  }
+
   available() {
     return Promise.resolve(true)
   }
 
-  say(text: string, rate: number, tag = 'sv') {
+  say(text: string, rate: number, tag = this.language) {
     const language = tag.split('-')[0]
     // Other languages are only shown on the screen.
-    if (language !== 'sv' && language !== 'en') return
+    if (language !== this.language && language !== 'en') return
     preferSpeaker()
     // Within the tap, if there was one, so that the phone allows the sound.
     void audioContext().resume().catch(() => {})
     const round = this.round
     for (const sentence of sentences(text)) {
       this.pending++
-      const samples = prepareVoice().then((voice) => {
+      const samples = prepareVoice(this.language).then((voice) => {
         if (round !== this.round) return null
         const spoken = voice.speak(language, sentence, rate)
         // Without its voice, an explanation can still be read.

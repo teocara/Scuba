@@ -31,11 +31,11 @@ switches to tapping Talk for each turn.
 Where the browser can't listen (Firefox, the Claude apps, some phones), the app
 takes speech through the phone keyboard's own microphone.
 
-Swedish also has a voice that runs in the page itself, about 34 MB downloaded
+Swedish and Danish also have a voice that runs in the page itself, about 34 MB downloaded
 once, plus 19 MB for the voice that explains things in English. iPhones use it because they can keep the browser's own speech silent. For
 the artifact, publish `dist-artifact/voice/` beside `index.html`. It is Piper's
 [lisa](https://huggingface.co/rhasspy/piper-voices/tree/main/sv/sv_SE/lisa/medium)
-and cori (en_GB) voices, with [eSpeak NG](https://github.com/espeak-ng/espeak-ng) (GPL-3.0) and
+talesyntese (da_DK) and cori (en_GB) voices, with [eSpeak NG](https://github.com/espeak-ng/espeak-ng) (GPL-3.0) and
 [ONNX Runtime](https://onnxruntime.ai) (MIT).
 
 The artifact needs these capabilities declared: `sample`, `speech`, `tts` and

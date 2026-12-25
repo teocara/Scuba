@@ -25,7 +25,7 @@ async function createTutor(key: string, setup: Setup, fast: boolean): Promise<Tu
   if (import.meta.env.MODE === 'artifact') {
     const [sample] = await Promise.all([sampleReady, ttsReady])
     if (!sample) {
-      throw new TutorError({ text: 'Can’t reach Claude from here. Open this page on claude.ai, signed in, in Chrome or Edge.' })
+      throw new TutorError({ text: 'Can’t reach Claude from here. Sign in to claude.ai in your browser, such as Safari or Chrome, then open this page there.' })
     }
     return new PlanTutor(sample, setup, fast)
   }
@@ -56,11 +56,11 @@ export default function App() {
     // Once the device's own voices have had time to load.
     const timer = setTimeout(() => {
       if (!usesBuiltIn(speech)) return
-      const ready = settings.native === 'en' ? prepareEnglish() : prepareVoice()
+      const ready = settings.native === 'en' ? prepareEnglish(settings.language) : prepareVoice(settings.language)
       ready.catch(() => {})
     }, 800)
     return () => clearTimeout(timer)
-  }, [speech, voiceId, settings.native])
+  }, [speech, voiceId, settings.language, settings.native])
 
   // Where the browser has no speech recognition, the keyboard's is the only way.
   const keyboard = settings.keyboard || !canListen()
@@ -98,7 +98,7 @@ export default function App() {
         setBlocked(true)
         throw new TutorError({
           text: ON_PLAN
-            ? 'The microphone isn’t on yet. If you just allowed it, tap Start talking again. If it keeps happening, use your keyboard’s microphone.'
+            ? 'The microphone isn’t on yet. If you just allowed it, tap Start talking again. If you’re in the Claude app, open this page in your browser instead, or use your keyboard’s microphone.'
             : 'The microphone is blocked. Allow it for this site in your browser settings, then try again.',
         })
       }
